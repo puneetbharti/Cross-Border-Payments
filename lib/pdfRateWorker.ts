@@ -1,6 +1,7 @@
 import type { Quote } from "./types";
-import { fetchWithTimeout } from "./httpUtil";
 import { htmlToText } from "./fetch/extractText";
+import type { DownloadSpec } from "./fetch/download";
+import { checkIdentity } from "./fetch/verify";
 
 // Moved to lib/fetch/extractText.ts; re-exported for existing imports.
 export { htmlToText, extractPdfText } from "./fetch/extractText";
@@ -10,10 +11,13 @@ export { htmlToText, extractPdfText } from "./fetch/extractText";
 // document is reduced to plain text, and the bank's own parsers read the EUR
 // TT-buying rate (what an inward remittance is converted at) and the
 // "rates as of" stamp from it.
-export interface RateSource {
+// As a DownloadSpec it also carries the hosts it may be downloaded from
+// (url, format, allowedHosts, fetchTimeoutMs).
+export interface RateSource extends DownloadSpec {
   bankId: string;
-  url: string;
-  format: "pdf" | "html";
+  // The bank's own name as printed in its document: a page without it (a
+  // captcha, an error page, someone else's file) is rejected.
+  identity: RegExp;
   // The bank's published inward-remittance handling fee in INR, or null when
   // the bank doesn't publish one — null is shown as "not published", never
   // silently treated as a confirmed zero.
@@ -25,15 +29,15 @@ export interface RateSource {
   parseUsd?: (text: string) => number | null;
   parse: (text: string) => number | null;
   parseDate: (text: string) => string | null;
-  fetchTimeoutMs?: number;
 }
 
 /** @deprecated kept for existing imports; every source is a RateSource. */
 export type PdfSource = RateSource;
 
-// Fetches the raw bytes of a source document (PDF or HTML).
+// Fetches the raw bytes of a source document (PDF or HTML). Production
+// uses secureSourceFetch (lib/fetch/sourceFetcher.ts).
 export interface PdfFetchLike {
-  (url: string, timeoutMs?: number): Promise<ArrayBuffer>;
+  (source: RateSource): Promise<ArrayBuffer>;
 }
 
 export interface PdfTextExtractor {
@@ -101,6 +105,8 @@ function dateParser(pattern: RegExp, order: "date-time" | "time-date" = "date-ti
 
 export const HDFC_SOURCE: RateSource = {
   bankId: "hdfc",
+  allowedHosts: ["www.hdfc.bank.in"],
+  identity: /HDFC Bank/i, // PDF prints "HDFC BANK"
   url: "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/interest-rates/hdfc-bank-treasury-forex-card-rates.pdf",
   format: "pdf",
   inwardFeeInr: 0,
@@ -112,6 +118,8 @@ export const HDFC_SOURCE: RateSource = {
 
 export const SBI_SOURCE: RateSource = {
   bankId: "sbi",
+  allowedHosts: ["sbi.bank.in"],
+  identity: /State Bank of India/i, // unconfirmed: SBI returns 404 to us
   url: "https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf",
   format: "pdf",
   inwardFeeInr: 59,
@@ -124,6 +132,8 @@ export const SBI_SOURCE: RateSource = {
 // Card rates apply "up to USD 25,000 or equivalent".
 export const ICICI_SOURCE: RateSource = {
   bankId: "icici",
+  allowedHosts: ["www.icici.bank.in"],
+  identity: /ICICI Bank/i,
   url: "https://www.icici.bank.in/business-banking/global-markets/forex/forex-card-rates",
   format: "html",
   inwardFeeInr: null,
@@ -138,6 +148,8 @@ export const ICICI_SOURCE: RateSource = {
 // also has deposit tables mentioning EURO, hence matching code + name.
 export const INDUSIND_SOURCE: RateSource = {
   bankId: "indusind",
+  allowedHosts: ["www.indusind.bank.in"],
+  identity: /IndusInd Bank/i,
   url: "https://www.indusind.bank.in/in/en/personal/rates.html",
   format: "html",
   inwardFeeInr: null,
@@ -151,6 +163,8 @@ export const INDUSIND_SOURCE: RateSource = {
 // "CARD RATES - 11.12.2026 updated at 10.20 AM"; columns: TT Buy first.
 export const IOB_SOURCE: RateSource = {
   bankId: "iob",
+  allowedHosts: ["www.iob.bank.in"],
+  identity: /Indian Overseas Bank/i,
   url: "https://www.iob.bank.in/en/forex",
   format: "html",
   inwardFeeInr: null,
@@ -166,6 +180,8 @@ export const IOB_SOURCE: RateSource = {
 const BOB_HEADER = /Currency\s*\|\s*TTSell\s*\|\s*BillSell\s*\|\s*TTBuy\b/i;
 export const BOB_SOURCE: RateSource = {
   bankId: "bob",
+  allowedHosts: ["bankofbaroda.bank.in"],
+  identity: /Bank of Baroda/i, // since 14 Dec 2026 automated requests get a captcha page, which this rejects
   url: "https://bankofbaroda.bank.in/business-banking/treasury/forex-card-rates",
   format: "html",
   inwardFeeInr: null,
@@ -181,6 +197,8 @@ export const BOB_SOURCE: RateSource = {
 // the rendered sheet).
 export const PNB_SOURCE: RateSource = {
   bankId: "pnb",
+  allowedHosts: ["pnb.bank.in"],
+  identity: /Punjab National Bank/i,
   url: "https://pnb.bank.in/downloadprocess.aspx?fid=A+rrvZeJc+PIaxfEqVTIQQ==",
   format: "pdf",
   inwardFeeInr: null,
@@ -197,6 +215,8 @@ const CANARA_HEADER = /CURRENCY\s*\|\s*TT\/DDS\s*\|\s*BILL\s*\|\s*TT\/CHQ\b/i;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 export const CANARA_SOURCE: RateSource = {
   bankId: "canara",
+  allowedHosts: ["www.canarabank.bank.in"],
+  identity: /Canara Bank/i,
   url: "https://www.canarabank.bank.in/pages/forex-card-rates",
   format: "html",
   inwardFeeInr: null,
@@ -234,9 +254,10 @@ export async function fetchBankQuote(
   benchmarkRate: number,
   deps: { fetchPdf: PdfFetchLike; extractText: PdfTextExtractor; nowIso: () => string }
 ): Promise<Quote> {
-  const bytes = await deps.fetchPdf(source.url, source.fetchTimeoutMs);
+  const bytes = await deps.fetchPdf(source);
   const text =
     source.format === "html" ? htmlToText(new TextDecoder().decode(bytes)) : await deps.extractText(bytes);
+  checkIdentity(text, source.identity);
 
   const ttBuyingRateInr = source.parse(text);
   if (!isValidRate(ttBuyingRateInr)) {
@@ -276,16 +297,3 @@ export async function fetchBankQuote(
     fetched_at: deps.nowIso(),
   };
 }
-
-// ---------- production I/O ----------
-
-const DEFAULT_FETCH_TIMEOUT_MS = 8000;
-
-export const httpFetchPdf: PdfFetchLike = async (url, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS) => {
-  const response = await fetchWithTimeout(url, timeoutMs);
-  if (!response.ok) {
-    throw new Error(`fetch failed with status ${response.status}`);
-  }
-  return response.arrayBuffer();
-};
-
