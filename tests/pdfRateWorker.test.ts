@@ -5,6 +5,7 @@ import { computeQuoteCost } from "../lib/costEngine";
 // to the rows needed, but copied verbatim from an actual extraction — not
 // synthesized) — HDFC dated 16/10/2026, SBI dated 17-10-2026.
 const HDFC_FIXTURE_TEXT = `
+HDFC BANK LTD.
  Classification - Internal #
 DATE: 16/10/2026 TIME: 12:22:26 PM
 U.A.E. Dirham AED 24.11 28.16 24.91 26.80 25.05 26.66 24.95 26.76 -
@@ -13,6 +14,7 @@ Great Britain Pound GBP 122.54 131.07 122.23 130.58 122.92 129.88 122.54 130.26 
 `;
 
 const SBI_FIXTURE_TEXT = `
+State Bank of India
 Date 17-10-2026
 Time 9:37 AM
 TT BUY TT SELL BILL BUY BILL SELL FOREX TRAVEL CARD BUY FOREX TRAVEL CARD SELL CN BUY CN SELL
@@ -112,7 +114,7 @@ describe("published_at (the date printed on the bank's PDF)", () => {
   });
 
   it("is null, not a thrown error, when the PDF has no date — the rate itself is still valid", async () => {
-    const text = "Euro EUR 103.65 111.86 103.79 109.55 104.38 108.96 104.06 109.28 109.55";
+    const text = "HDFC BANK\nEuro EUR 103.65 111.86 103.79 109.55 104.38 108.96 104.06 109.28 109.55";
     const quote = await fetchBankQuote(HDFC_SOURCE, BENCHMARK_RATE, stubDeps(text));
     expect(quote.quoted_rate).toBe(104.38);
     expect(quote.published_at).toBeNull();

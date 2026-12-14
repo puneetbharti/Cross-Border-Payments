@@ -10,6 +10,7 @@ import {
   BANK_SOURCES,
 } from "../lib/pdfRateWorker";
 import type { RateSource } from "../lib/pdfRateWorker";
+import { SourceFetchError } from "../lib/fetch/errors";
 import { computeQuoteCost } from "../lib/costEngine";
 
 // Fixtures mirror the structure of each bank's live rate page/PDF as fetched
@@ -25,7 +26,8 @@ const ICICI_HTML = `
   <tr><td>United States Dollar (USD)</td><td>90.86</td><td>90.86</td><td>90.86</td><td>90.86</td><td>93.71</td><td>93.71</td><td>93.71</td><td>93.71</td><td>94.03</td></tr>
   <tr><td>Euro (EUR)</td><td>97.98</td><td>97.98</td><td>97.98</td><td>97.98</td><td>102.22</td><td>102.22</td><td>102.22</td><td>102.22</td><td>102.22</td></tr>
 </table>
-<p>2. The card rates are applicable for forex transactions up to USD 25,000 or equivalent.</p>`;
+<p>2. The card rates are applicable for forex transactions up to USD 25,000 or equivalent.</p>
+<footer>© ICICI Bank Ltd.</footer>`;
 
 const INDUSIND_HTML = `
 <table><tr><th>Tenure</th><th>USD</th><th>EURO</th><th>GBP</th></tr><tr><td>| USD | EURO |</td><td>4.00</td></tr></table>
@@ -35,7 +37,8 @@ const INDUSIND_HTML = `
   <tr><td>EUR</td><td>EURO</td><td>98.19</td><td>101.5</td><td>97.44</td><td>102.25</td></tr>
   <tr><td>USD</td><td>U.S. DOLLARS</td><td>91.44</td><td>94.44</td><td>90.65</td><td>95.2</td></tr>
 </table>
-<p>Card Rates to be applied for all FX transactions upto USD 25,000 or equivalent in other currencies.</p>`;
+<p>Card Rates to be applied for all FX transactions upto USD 25,000 or equivalent in other currencies.</p>
+<footer>IndusInd Bank Ltd.</footer>`;
 
 const IOB_HTML = `
 <div>Last Updated: 11.12.2026</div>
@@ -48,6 +51,7 @@ const IOB_HTML = `
 </table>`;
 
 const BOB_HTML = `
+<title>Forex Card Rates | Bank of Baroda</title>
 <p>Rates quoted are in rupees for one unit of foreign currency except for JPY which is quoted for 100 units.</p>
 <p>Card Rates at 09:00 AM 11.12.2026</p>
 <table>
@@ -188,5 +192,24 @@ describe("BANK_SOURCES", () => {
   it("lists every supported bank exactly once", () => {
     const ids = BANK_SOURCES.map((s: RateSource) => s.bankId);
     expect(ids).toEqual(["hdfc", "sbi", "icici", "indusind", "iob", "bob", "pnb", "canara"]);
+  });
+});
+
+describe("identity checks", () => {
+  it("a captcha page in place of Bank of Baroda's rates is rejected as identity_missing", async () => {
+    const captcha = "<html><body>FortiADC captcha</body></html>";
+    await expect(fetchBankQuote(BOB_SOURCE, BENCHMARK_RATE, htmlDeps(captcha))).rejects.toMatchObject({
+      kind: "identity_missing",
+    });
+    await expect(fetchBankQuote(BOB_SOURCE, BENCHMARK_RATE, htmlDeps(captcha))).rejects.toBeInstanceOf(
+      SourceFetchError
+    );
+  });
+
+  it("every bank source lists its own host and an identity marker", () => {
+    for (const s of BANK_SOURCES) {
+      expect(s.allowedHosts).toContain(new URL(s.url).hostname);
+      expect(s.identity).toBeInstanceOf(RegExp);
+    }
   });
 });

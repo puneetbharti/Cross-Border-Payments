@@ -4,10 +4,12 @@ import type { PdfFetchLike, PdfTextExtractor } from "../lib/pdfRateWorker";
 import type { QuoteCacheMap } from "../lib/providerQuotes";
 
 const HDFC_FIXTURE_TEXT = `
+HDFC BANK
 Euro EUR 103.65 111.86 103.79 109.55 104.38 108.96 104.06 109.28 109.55
 `;
 
 const SBI_FIXTURE_TEXT = `
+State Bank of India
 EURO EUR/INR 105.3 107.99 105.22 108.19 105.22 108.19 103.7 108.6
 `;
 
@@ -48,8 +50,8 @@ describe("getAllProviderQuotes", () => {
   it("isolates a failure to one provider — the other still succeeds (FR-7)", async () => {
     const cache: QuoteCacheMap = new Map();
     const deps = makeDeps({
-      fetchPdf: async (url: string) => {
-        if (url === HDFC_SOURCE.url) throw new Error("network down");
+      fetchPdf: async (source) => {
+        if (source.url === HDFC_SOURCE.url) throw new Error("network down");
         return new ArrayBuffer(0);
       },
       extractText: async () => SBI_FIXTURE_TEXT,

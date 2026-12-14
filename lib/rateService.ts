@@ -7,7 +7,8 @@ import path from "path";
 import { getBenchmarkRate } from "./benchmarkRate";
 import { getAllProviderQuotes } from "./providerQuotes";
 import type { ProviderQuotesResult, QuoteCacheEntry } from "./providerQuotes";
-import { httpFetchPdf, extractPdfText } from "./pdfRateWorker";
+import { extractPdfText } from "./pdfRateWorker";
+import { secureSourceFetch } from "./fetch/sourceFetcher";
 import type { BenchmarkCacheEntry, BenchmarkRateResult } from "./types";
 import { openKvDb } from "./sqliteKv";
 import { createSqliteCacheStore } from "./cacheStore";
@@ -41,7 +42,7 @@ export async function loadRates(): Promise<LoadedRates> {
   });
 
   const { quotes, failures } = await getAllProviderQuotes(benchmark.rate, quoteCache, {
-    fetchPdf: httpFetchPdf,
+    fetchPdf: secureSourceFetch,
     extractText: extractPdfText,
     nowIso: () => new Date().toISOString(),
     nowMs: () => Date.now(),
