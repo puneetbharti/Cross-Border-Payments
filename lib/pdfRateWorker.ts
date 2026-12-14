@@ -249,28 +249,46 @@ function isValidRate(rate: number | null | undefined): rate is number {
   return rate !== null && rate !== undefined && Number.isFinite(rate) && rate > 0;
 }
 
+// Reads a bank's rate document: checks it is really the bank's, then finds
+// the EUR TT-buying rate, the USD rate where the bank caps in USD, and the
+// date printed on the sheet. Throws if any of them is missing.
+export async function readRateDocument(
+  source: RateSource,
+  bytes: Uint8Array,
+  extractText: PdfTextExtractor
+): Promise<{ rate: number; usdRate: number | null; publishedAt: string | null }> {
+  const text =
+    source.format === "html"
+      ? htmlToText(new TextDecoder().decode(bytes))
+      : await extractText(bytes.slice().buffer as ArrayBuffer);
+  checkIdentity(text, source.identity);
+
+  const rate = source.parse(text);
+  if (!isValidRate(rate)) {
+    throw new Error(`could not find a valid rate row for ${source.bankId}`);
+  }
+  let usdRate: number | null = null;
+  if (source.maxUsd !== undefined) {
+    const usd = source.parseUsd?.(text);
+    if (!isValidRate(usd)) {
+      // Dropping the cap would present the card rate as valid for any amount.
+      throw new Error(`could not find the USD rate needed for ${source.bankId}'s USD ${source.maxUsd} limit`);
+    }
+    usdRate = usd;
+  }
+  return { rate, usdRate, publishedAt: source.parseDate(text) };
+}
+
 export async function fetchBankQuote(
   source: RateSource,
   benchmarkRate: number,
   deps: { fetchPdf: PdfFetchLike; extractText: PdfTextExtractor; nowIso: () => string }
 ): Promise<Quote> {
-  const bytes = await deps.fetchPdf(source);
-  const text =
-    source.format === "html" ? htmlToText(new TextDecoder().decode(bytes)) : await deps.extractText(bytes);
-  checkIdentity(text, source.identity);
-
-  const ttBuyingRateInr = source.parse(text);
-  if (!isValidRate(ttBuyingRateInr)) {
-    throw new Error(`could not find a valid rate row for ${source.bankId}`);
-  }
+  const bytes = new Uint8Array(await deps.fetchPdf(source));
+  const { rate: ttBuyingRateInr, usdRate, publishedAt } = await readRateDocument(source, bytes, deps.extractText);
 
   let maxInr = source.amountTierInr.max;
-  if (source.maxUsd !== undefined) {
-    const usdRate = source.parseUsd?.(text);
-    if (!isValidRate(usdRate)) {
-      // Dropping the cap would present the card rate as valid for any amount.
-      throw new Error(`could not find the USD rate needed for ${source.bankId}'s USD ${source.maxUsd} limit`);
-    }
+  if (source.maxUsd !== undefined && usdRate !== null) {
     const usdCapInr = source.maxUsd * usdRate;
     maxInr = maxInr === null ? usdCapInr : Math.min(maxInr, usdCapInr);
   }
@@ -293,7 +311,7 @@ export async function fetchBankQuote(
     quoted_rate: ttBuyingRateInr,
     eligibility: null,
     provenance: source.format === "html" ? "official_webpage" : "official_document",
-    published_at: source.parseDate(text),
+    published_at: publishedAt,
     fetched_at: deps.nowIso(),
   };
 }
