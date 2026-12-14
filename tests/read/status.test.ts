@@ -46,6 +46,14 @@ describe("loadStatus", () => {
     });
   });
 
+  it("never publishes a file path from a stored error, but keeps URLs", () => {
+    run("hdfc", "parse_failed", "EACCES: permission denied, open '/app/data/documents/abc123.pdf.gz.tmp'");
+    run("pnb", "http_error", "HTTP 503 from https://www.pnb.bank.in/rates/card-rates.pdf");
+    const s = Object.fromEntries(loadStatus(db, NOW, IDS).sources.map((x) => [x.sourceId, x]));
+    expect(s.hdfc.lastError).toBe("EACCES: permission denied, open '<path>'");
+    expect(s.pnb.lastError).toBe("HTTP 503 from https://www.pnb.bank.in/rates/card-rates.pdf");
+  });
+
   it("reports the heartbeat age in seconds", () => {
     writeHeartbeat(db, "2026-12-14T10:00:00.000Z", "0.1.0");
     expect(loadStatus(db, NOW, IDS).heartbeat).toEqual({ at: "2026-12-14T10:00:00.000Z", ageSeconds: 90, version: "0.1.0" });

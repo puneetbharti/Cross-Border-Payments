@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { getRateHistory } from "@/lib/db/rates";
-import { getReader } from "@/lib/read/reader";
+import { sharedReader } from "@/lib/read/reader";
 
 const MAX_DAYS = 365;
 
@@ -17,7 +17,8 @@ export async function GET(request: Request) {
   // untilDate lets the chart lay out its x-axis without reading the clock
   // while rendering (which pre-rendering with cacheComponents forbids).
   const untilDate = new Date(now).toISOString().slice(0, 10);
-  const db = getReader();
-  const history = db ? getRateHistory(db, { sinceDate }) : { benchmark: [], banks: {}, collectingSince: null };
+  const history = sharedReader().read((db) =>
+    db ? getRateHistory(db, { sinceDate }) : { benchmark: [], banks: {}, collectingSince: null }
+  );
   return Response.json({ days, sinceDate, untilDate, ...history });
 }

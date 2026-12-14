@@ -28,6 +28,13 @@ const SUCCESS = new Set<RunOutcome | null>(["ok", "unchanged", "manual_import"])
 const BLOCKED = new Set<RunOutcome | null>(["blocked", "blocked_robots"]);
 const LOOK_BACK = 20;
 
+// A stored error can quote a local file path (an fs error from the worker).
+// Paths are replaced; URLs (preceded by "//" or a host name) are kept.
+const LOCAL_PATH = /(?<![\w:/.~-])(?:\/[^\s/'",:)]+){2,}/g;
+export function publicError(message: string | null): string | null {
+  return message === null ? null : message.replace(LOCAL_PATH, "<path>");
+}
+
 function sourceStatus(db: Db, sourceId: string): SourceStatus {
   const runs = recentRuns(db, sourceId, LOOK_BACK);
   const finished = runs.filter((r) => r.outcome !== null);
@@ -40,7 +47,7 @@ function sourceStatus(db: Db, sourceId: string): SourceStatus {
     lastSuccessAt: success ? (success.finishedAt ?? success.startedAt) : null,
     lastRunAt: last?.startedAt ?? null,
     lastOutcome: last?.outcome ?? null,
-    lastError: last?.error ?? null,
+    lastError: publicError(last?.error ?? null),
     consecutiveFailures: firstSuccess === -1 ? finished.length : firstSuccess,
     blocked: finished.length >= 3 && finished.slice(0, 3).every((r) => BLOCKED.has(r.outcome)),
     latestRateDate,

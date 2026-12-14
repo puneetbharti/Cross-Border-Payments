@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { computeQuoteCost, formatDisplayAmount } from "@/lib/domain/costEngine";
 import { loadComparison } from "@/lib/read/comparison";
-import { getReader } from "@/lib/read/reader";
+import { sharedReader } from "@/lib/read/reader";
 
 const COLLECTING = {
   error: "collecting",
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   }
 
   await connection(); // the database is read per request, never at build time
-  const comparison = loadComparison(getReader(), Date.now());
+  const comparison = sharedReader().read((db) => loadComparison(db, Date.now()));
   if (comparison.state === "collecting") return Response.json(COLLECTING, { status: 503 });
   const { benchmark, quotes, unavailable } = comparison;
 
