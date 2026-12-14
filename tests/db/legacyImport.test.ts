@@ -1,0 +1,63 @@
+import Database from "better-sqlite3";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { openWriter, type Db } from "../../lib/db/connection";
+import { importLegacyHistory } from "../../lib/db/legacyImport";
+import { latestBankRate, upsertBenchmark } from "../../lib/db/rates";
+import { recordBankRate } from "../../lib/rateHistory";
+
+let tmp: string;
+let legacyFile: string;
+let db: Db;
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-"));
+  legacyFile = path.join(tmp, "cache.sqlite");
+  const old = new Database(legacyFile);
+  recordBankRate(old, { bankId: "hdfc", rate: 98.0, publishedAt: "2026-12-11T09:00:00+05:30", fetchedAt: "2026-12-11T04:00:00.000Z" });
+  recordBankRate(old, { bankId: "icici", rate: 98.2, publishedAt: null, fetchedAt: "2026-12-13T05:00:00.000Z" });
+  old.close();
+  db = openWriter(":memory:");
+});
+afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+describe("importLegacyHistory", () => {
+  it("copies every old bank reading with the ECB rate of the same or nearest earlier day", () => {
+    upsertBenchmark(db, { date: "2026-12-11", rate: 100.004, fetchedAt: "2026-12-14T00:00:00.000Z", runId: null });
+    expect(importLegacyHistory(db, legacyFile)).toBe(2);
+    expect(latestBankRate(db, "icici")).toEqual(
+      expect.objectContaining({ publishedKey: "fetched:2026-12-13T05", day: "2026-12-13", rate: 98.2, benchmarkRate: 100.004, documentSha: null, runId: null, usdRate: null })
+    );
+    expect(latestBankRate(db, "hdfc")).toEqual(
+      expect.objectContaining({ publishedKey: "2026-12-11T09:00:00+05:30", day: "2026-12-11", benchmarkRate: 100.004, fetchedAt: "2026-12-11T04:00:00.000Z" })
+    );
+  });
+
+  it("leaves benchmarkRate null when no earlier ECB rate is stored", () => {
+    upsertBenchmark(db, { date: "2026-12-12", rate: 100.1, fetchedAt: "2026-12-14T00:00:00.000Z", runId: null });
+    importLegacyHistory(db, legacyFile);
+    expect(latestBankRate(db, "hdfc")!.benchmarkRate).toBeNull();
+    expect(latestBankRate(db, "icici")!.benchmarkRate).toBe(100.1);
+  });
+
+  it("running twice adds nothing the second time", () => {
+    importLegacyHistory(db, legacyFile);
+    expect(importLegacyHistory(db, legacyFile)).toBe(0);
+    expect(db.prepare("SELECT COUNT(*) FROM bank_rates").pluck().get()).toBe(2);
+  });
+
+  it("a missing file or a file without the old table is a no-op", () => {
+    expect(importLegacyHistory(db, path.join(tmp, "nope.sqlite"))).toBe(0);
+    const empty = path.join(tmp, "empty.sqlite");
+    new Database(empty).close();
+    expect(importLegacyHistory(db, empty)).toBe(0);
+  });
+
+  it("never writes to the old file", () => {
+    const before = fs.readFileSync(legacyFile);
+    const mtime = fs.statSync(legacyFile).mtimeMs;
+    importLegacyHistory(db, legacyFile);
+    expect(fs.readFileSync(legacyFile).equals(before)).toBe(true);
+    expect(fs.statSync(legacyFile).mtimeMs).toBe(mtime);
+  });
+});
