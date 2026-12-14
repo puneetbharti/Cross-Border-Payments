@@ -1,7 +1,7 @@
 // What every job gets, and the shared download-then-keep step.
 
 import type { Db } from "../lib/db/connection";
-import { latestDocumentForSource, storeDocument } from "../lib/db/documents";
+import { latestDocumentForUrl, storeDocument } from "../lib/db/documents";
 import type { RunOutcome } from "../lib/db/runs";
 import { downloadSource, type DownloadSpec } from "../lib/fetch/download";
 import { SourceFetchError, outcomeFor } from "../lib/fetch/errors";
@@ -37,7 +37,7 @@ export type Downloaded =
 // Downloads through every check (allow-list, robots.txt, HTTPS, size, type),
 // asking only for a newer copy than the last one kept, and keeps the file.
 export async function downloadAndStore(ctx: JobContext, sourceId: string, spec: DownloadSpec): Promise<Downloaded> {
-  const last = latestDocumentForSource(ctx.db, sourceId);
+  const last = latestDocumentForUrl(ctx.db, sourceId, spec.url);
   const doc = await downloadSource(spec, {
     userAgent: ctx.userAgent,
     robots: ctx.robots,

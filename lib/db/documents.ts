@@ -116,6 +116,15 @@ export function latestDocumentForSource(db: Db, sourceId: string): DocumentRow |
   return r && toDocumentRow(r);
 }
 
+// The last copy of this exact link: its ETag / Last-Modified are what a
+// conditional request for that link may send.
+export function latestDocumentForUrl(db: Db, sourceId: string, url: string): DocumentRow | undefined {
+  const r = db
+    .prepare("SELECT * FROM documents WHERE source_id = ? AND url = ? ORDER BY fetched_at DESC LIMIT 1")
+    .get(sourceId, url) as DocumentRecord | undefined;
+  return r && toDocumentRow(r);
+}
+
 export function readDocumentBytes(dataDir: string, row: DocumentRow): Uint8Array {
   if (!row.path) throw new Error(`document ${row.sha256} is no longer kept on disk`);
   return new Uint8Array(zlib.gunzipSync(fs.readFileSync(path.join(dataDir, row.path))));

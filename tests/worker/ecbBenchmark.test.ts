@@ -1,6 +1,6 @@
 import { latestBenchmark, benchmarkCount } from "../../lib/db/rates";
 import { getDocument } from "../../lib/db/documents";
-import { ECB_HIST_90D } from "../../lib/sources/benchmark";
+import { ECB_DAILY, ECB_HIST_90D } from "../../lib/sources/benchmark";
 import { ecbJob } from "../../worker/jobs/ecbBenchmark";
 import { ECB_FIXTURE } from "../sources/ecbFixture";
 import { fakeSite, makeContext, notFound } from "./helpers";
@@ -60,5 +60,20 @@ describe("ecbJob", () => {
     expect(result.outcome).toBe("verify_failed");
     expect(site.requests.map((r) => r.url)).not.toContain("https://evil.example/x.xml");
     expect(env.db.prepare("SELECT COUNT(*) FROM documents").pluck().get()).toBe(0);
+  });
+
+  it("the daily file never sends the 90-day file's conditional headers", async () => {
+    const site = fakeSite({
+      [ROBOTS]: notFound,
+      [ECB_HIST_90D.url]: xml(ECB_FIXTURE, { etag: '"hist"', "last-modified": "Fri, 11 Dec 2026 15:00:00 GMT" }),
+      [ECB_DAILY.url]: xml(ECB_FIXTURE.replace("99.95", "99.96")),
+    });
+    env = makeContext(site.fetchFn);
+    await ecbJob(ECB_HIST_90D)(env.ctx, env.newRun("ecb"));
+    const daily = await ecbJob(ECB_DAILY)(env.ctx, env.newRun("ecb"));
+    const sent = site.requests.find((r) => r.url === ECB_DAILY.url)!.headers;
+    expect(sent.get("if-none-match")).toBeNull();
+    expect(sent.get("if-modified-since")).toBeNull();
+    expect(daily.outcome).toBe("ok");
   });
 });

@@ -6,6 +6,7 @@ import { openWriter, type Db } from "../../lib/db/connection";
 import {
   getDocument,
   latestDocumentForSource,
+  latestDocumentForUrl,
   pruneHtmlDocuments,
   readDocumentBytes,
   storeDocument,
@@ -106,5 +107,13 @@ describe("documents", () => {
     const back = storeDocument(db, dir, { ...meta, fetchedAt: "2026-07-02T00:00:00.000Z" }, bytes);
     expect(back.path).toBe(`documents/${meta.sha256}.html.gz`);
     expect(readDocumentBytes(dir, back)).toEqual(bytes);
+  });
+
+  it("latestDocumentForUrl returns the newest copy of that exact link", () => {
+    const b2 = enc("<html>Punjab National Bank v2</html>");
+    storeDocument(db, dir, meta, bytes);
+    storeDocument(db, dir, metaFor(b2, { url: "https://pnb.bank.in/other", fetchedAt: "2026-12-14T08:00:00.000Z" }), b2);
+    expect(latestDocumentForUrl(db, "pnb", meta.url)?.sha256).toBe(meta.sha256);
+    expect(latestDocumentForUrl(db, "pnb", "https://pnb.bank.in/none")).toBeUndefined();
   });
 });

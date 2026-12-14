@@ -45,3 +45,6 @@ next-env.d.ts
 
 # runtime SQLite cache data — not source
 data/
+
+# worker bundle (npm run build:worker)
+/dist/
