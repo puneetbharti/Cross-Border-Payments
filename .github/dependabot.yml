@@ -10,6 +10,15 @@ updates:
     open-pull-requests-limit: 10
     commit-message:
       prefix: "deps"
+    ignore:
+      # TypeScript majors need typescript-eslint support first (7.0 isn't
+      # supported yet); upgrade by hand when it is.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Types must not run ahead of the Node version the app runs on
+      # (Node 22 in Docker and CI); move them with Node, by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       # Next.js and React move together; review them as one PR.
       next-react:
