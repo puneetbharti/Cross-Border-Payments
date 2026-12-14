@@ -48,3 +48,11 @@ data/
 
 # worker bundle (npm run build:worker)
 /dist/
+
+# Playwright end-to-end test output
+/e2e/.data/
+/e2e/.results/
+/e2e/.report/
+
+# SWC compiler plugin cache (created by Next/Jest)
+.swc/

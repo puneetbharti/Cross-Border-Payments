@@ -86,6 +86,18 @@ Two things to know:
 - `tsc --noEmit` on a fresh clone reports `Cannot find name 'LayoutProps'` until Next has generated its route types. Run `npm run dev`, `npm run build` or `npx next typegen` once first.
 - `tests/read/reader.test.ts` checks what happens when the database can't be opened, by removing write permission from a directory. Root ignores file permissions, so run the tests as a normal user (in a container too).
 
+### End-to-end tests (Playwright)
+
+```bash
+npx playwright install chromium                         # once
+npm run test:e2e                                        # build, then test a local copy
+E2E_BASE_URL=https://example.com npm run test:e2e:remote  # test a deployment
+```
+
+`npm run test:e2e` builds the site and starts it twice with `next start`, on ports 3100 and 3101. Port 3100 reads a database seeded fresh for each run (`e2e/fixtures/seed.ts`): five banks with today's rate, one stale bank, one blocked bank and one with no rate. Port 3101 has an empty data folder, to check the "collecting" state. The tests use a real browser at desktop and phone sizes. They cover the calculator against the formulas and the API, limits, bad input, the unavailable list and the chart, and check there are no console errors.
+
+With `E2E_BASE_URL` set, no server is started, and tests tagged `@local` (exact seeded values, empty data) are skipped. The rest compare the page with the deployment's own API, so they hold for whatever data it has. Both modes only load pages and send GET requests. A failing test leaves a screenshot and trace in `e2e/.results/`, and the HTML report is in `e2e/.report/` (`npx playwright show-report e2e/.report`).
+
 ## Deploying with Docker
 
 ```bash
