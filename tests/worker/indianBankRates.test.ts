@@ -142,4 +142,27 @@ describe("indianBankJob", () => {
     env.ctx.fetchFn = notModified.fetchFn;
     expect(await run()).toEqual(expect.objectContaining({ outcome: "unchanged", httpStatus: 304, documentSha: first.documentSha }));
   });
+
+  it("an undated sheet seen at two slots never counts as two sheets agreeing", async () => {
+    ecb();
+    accepted(98, "2026-12-10");
+    const undated: RateSource = { ...source, parseDate: () => null };
+    body = page(96, "2026-12-15");
+    env.setNow("2026-12-15T04:15:00.000Z");
+    expect((await run(undated)).outcome).toBe("sanity_failed");
+    env.setNow("2026-12-15T06:00:00.000Z");
+    expect((await run(undated)).outcome).toBe("sanity_failed");
+    expect(latestBankRate(env.db, "testbank")!.rate).toBe(98);
+    expect(env.db.prepare("SELECT COUNT(*) FROM held_readings WHERE resolved IS NOT NULL").pluck().get()).toBe(0);
+  });
+
+  it("a sheet kept but never read is read from the stored copy when the bank answers 304", async () => {
+    await run(); // no ECB rate yet: kept, not stored or held
+    ecb();
+    const notModified = fakeSite({ [ROBOTS]: notFound, [URL_]: () => new Response(null, { status: 304 }) });
+    env.ctx.fetchFn = notModified.fetchFn;
+    expect((await run()).outcome).toBe("ok");
+    expect(latestBankRate(env.db, "testbank")!.rate).toBe(98.1);
+    expect((await run()).outcome).toBe("unchanged");
+  });
 });

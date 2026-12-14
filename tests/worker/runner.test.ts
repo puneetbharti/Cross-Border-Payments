@@ -109,4 +109,27 @@ describe("runner", () => {
     );
     await expect(runner.runNow("nope")).rejects.toThrow(/unknown source/);
   });
+
+  it("stop() skips jobs still in their random delay and plans nothing new", async () => {
+    const g = gate();
+    let wake!: () => void;
+    const runner = createRunner({
+      db: env.db,
+      jobs: new Map([["hdfc", { job: g.job, host: "h1" }]]),
+      schedule: buildSchedule(["hdfc"]),
+      ctx: env.ctx,
+      random: () => 0.5,
+      sleep: () => new Promise<void>((r) => (wake = r)),
+    });
+    await runner.tick();
+    await flush();
+    runner.stop();
+    wake();
+    await runner.idle();
+    expect(g.calls()).toBe(0);
+    expect(recentRuns(env.db, "hdfc", 1)[0].outcome).toBeNull(); // left unfinished: retried after restart
+    await runner.tick();
+    await flush();
+    expect(g.calls()).toBe(0);
+  });
 });

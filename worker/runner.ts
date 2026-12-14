@@ -25,6 +25,7 @@ export function createRunner(deps: RunnerDeps) {
   const activeSources = new Set<string>();
   const busyHosts = new Set<string>();
   const inFlight = new Set<Promise<void>>();
+  let stopping = false;
   const iso = () => new Date(deps.ctx.nowMs()).toISOString();
 
   async function execute(sourceId: string, job: Job, runId: number): Promise<JobResult> {
@@ -44,6 +45,9 @@ export function createRunner(deps: RunnerDeps) {
     busyHosts.add(entry.host);
     const run = async () => {
       if (delay) await deps.sleep(1000 + Math.floor(deps.random() * 29000));
+      // Stopping during the delay: the bank was never contacted. The run
+      // stays unfinished, which counts as a crash and is retried later.
+      if (stopping) return;
       await execute(sourceId, entry.job, runId);
     };
     const p: Promise<void> = run()
@@ -57,6 +61,7 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   async function tick(): Promise<void> {
+    if (stopping) return;
     const nowMs = deps.ctx.nowMs();
     for (const entry of deps.schedule) {
       if (activeSources.size >= max) break;
@@ -84,5 +89,9 @@ export function createRunner(deps: RunnerDeps) {
     while (inFlight.size > 0) await Promise.all([...inFlight]);
   }
 
-  return { tick, runNow, idle };
+  function stop(): void {
+    stopping = true;
+  }
+
+  return { tick, runNow, idle, stop };
 }

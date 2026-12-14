@@ -24,7 +24,8 @@ import { WORKER_VERSION } from "./version";
 
 const TICK_MS = 60_000;
 const HTML_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
-const SHUTDOWN_WAIT_MS = 20_000;
+// Under Docker's default 10 s stop grace period.
+const SHUTDOWN_WAIT_MS = 8_000;
 const MIN_BENCHMARK_ROWS = 20;
 
 const log = (event: Record<string, unknown>) => console.log(JSON.stringify({ at: new Date().toISOString(), ...event }));
@@ -96,6 +97,7 @@ async function main(argv: string[]): Promise<number> {
   return new Promise<number>((resolve) => {
     const stop = async (signal: string) => {
       clearInterval(timer);
+      runner.stop();
       log({ event: "worker_stopping", signal });
       await Promise.race([runner.idle(), sleep(SHUTDOWN_WAIT_MS)]);
       db.close();

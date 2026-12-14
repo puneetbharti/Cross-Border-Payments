@@ -2,7 +2,8 @@
 // hold back.
 
 import { acceptHeld, holdReading, supersedeHeld, unresolvedHeld } from "../../lib/db/heldReadings";
-import { hasBankRate, insertBankRate, latestBankRate, latestBenchmark, publishedKey } from "../../lib/db/rates";
+import { getDocument, readDocumentBytes } from "../../lib/db/documents";
+import { documentHasReading, hasBankRate, insertBankRate, latestBankRate, latestBenchmark, publishedKey } from "../../lib/db/rates";
 import { readRateDocument, type RateSource } from "../../lib/pdfRateWorker";
 import { downloadAndStore, jobResultForError, type Job } from "../jobContext";
 import { AGREE_WITHIN, checkReading } from "../sanity";
@@ -17,11 +18,20 @@ export function indianBankJob(source: RateSource): Job {
       return jobResultForError(err);
     }
     const base = { httpStatus: doc.httpStatus, finalUrl: doc.finalUrl, documentSha: doc.documentSha };
-    if (doc.notModified) return { outcome: "unchanged", ...base };
+    let bytes: Uint8Array;
+    if (doc.notModified) {
+      // A copy kept earlier but never turned into a reading (no ECB rate
+      // yet, or a parse failure since fixed) is read again from disk.
+      const kept = doc.documentSha ? getDocument(ctx.db, doc.documentSha) : undefined;
+      if (!kept?.path || documentHasReading(ctx.db, kept.sha256)) return { outcome: "unchanged", ...base };
+      bytes = readDocumentBytes(ctx.dataDir, kept);
+    } else {
+      bytes = doc.bytes;
+    }
 
     let reading;
     try {
-      reading = await readRateDocument(source, doc.bytes, ctx.extractText);
+      reading = await readRateDocument(source, bytes, ctx.extractText);
     } catch (err) {
       return { ...jobResultForError(err), ...base };
     }
@@ -54,10 +64,18 @@ export function indianBankJob(source: RateSource): Job {
 
     // Two different rate sheets agreeing on a new markup level is a real
     // change in the bank's pricing. Only for jumps: out-of-range readings
-    // that agree may just be the same parsing mistake twice.
-    if (verdict.kind === "jump") {
+    // that agree may just be the same parsing mistake twice. Only dated
+    // sheets from different files: an undated page seen at two slots is
+    // one sheet, not two.
+    if (verdict.kind === "jump" && reading.publishedAt !== null) {
       const partner = held
-        .filter((h) => h.reason.startsWith("jump:") && Math.abs(h.markup - verdict.markup) <= AGREE_WITHIN + 1e-12)
+        .filter(
+          (h) =>
+            h.reason.startsWith("jump:") &&
+            h.publishedAt !== null &&
+            h.documentSha !== doc.documentSha &&
+            Math.abs(h.markup - verdict.markup) <= AGREE_WITHIN + 1e-12
+        )
         .pop();
       if (partner) {
         acceptHeld(ctx.db, [partner.id, id], "accepted_auto");
