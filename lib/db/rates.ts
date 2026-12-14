@@ -86,6 +86,16 @@ export function insertBankRate(db: Db, r: BankRateInput): boolean {
   return info.changes === 1;
 }
 
+// Whether a reading (stored or held) has already been taken from this
+// document: a kept file that was never read can then be read again.
+export function documentHasReading(db: Db, documentSha: string): boolean {
+  return (
+    db.prepare(
+      "SELECT EXISTS (SELECT 1 FROM bank_rates WHERE document_sha = ?) OR EXISTS (SELECT 1 FROM held_readings WHERE document_sha = ?)"
+    ).pluck().get(documentSha, documentSha) === 1
+  );
+}
+
 export function hasBankRate(db: Db, bankId: string, key: string): boolean {
   return db.prepare("SELECT 1 FROM bank_rates WHERE bank_id = ? AND published_key = ?").get(bankId, key) !== undefined;
 }

@@ -9,7 +9,7 @@ import zlib from "zlib";
 import { sha256Hex } from "../fetch/verify";
 import type { Db } from "./connection";
 
-export type DocumentFormat = "pdf" | "html";
+export type DocumentFormat = "pdf" | "html" | "xml";
 
 export interface DocumentMeta {
   sha256: string;
@@ -113,6 +113,15 @@ export function latestDocumentForSource(db: Db, sourceId: string): DocumentRow |
   const r = db
     .prepare("SELECT * FROM documents WHERE source_id = ? ORDER BY fetched_at DESC LIMIT 1")
     .get(sourceId) as DocumentRecord | undefined;
+  return r && toDocumentRow(r);
+}
+
+// The last copy of this exact link: its ETag / Last-Modified are what a
+// conditional request for that link may send.
+export function latestDocumentForUrl(db: Db, sourceId: string, url: string): DocumentRow | undefined {
+  const r = db
+    .prepare("SELECT * FROM documents WHERE source_id = ? AND url = ? ORDER BY fetched_at DESC LIMIT 1")
+    .get(sourceId, url) as DocumentRecord | undefined;
   return r && toDocumentRow(r);
 }
 

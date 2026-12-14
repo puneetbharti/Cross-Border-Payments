@@ -50,4 +50,11 @@ describe("verify", () => {
     expect(hasPdfSignature(bytes("%PDF-1.7 ... /ByteRange [0 10 20 30] /Type /Sig ..."))).toBe(true);
     expect(hasPdfSignature(bytes("%PDF-1.7 plain document"))).toBe(false);
   });
+
+  it("xml must be served as XML and start with an XML declaration or envelope", () => {
+    expect(kindOf(() => checkFileType(bytes("<?xml version='1.0'?><x/>"), "xml", "text/xml"))).toBeNull();
+    expect(kindOf(() => checkFileType(bytes("\n  <gesmes:Envelope>"), "xml", "application/xml; charset=utf-8"))).toBeNull();
+    expect(kindOf(() => checkFileType(bytes("<html>"), "xml", "text/html"))).toBe("wrong_file_type");
+    expect(kindOf(() => checkFileType(bytes("{}"), "xml", "text/xml"))).toBe("wrong_file_type");
+  });
 });
