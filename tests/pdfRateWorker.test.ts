@@ -1,4 +1,5 @@
-import { fetchBankQuote, HDFC_SOURCE, SBI_SOURCE } from "../lib/pdfRateWorker";
+import { HDFC_SOURCE, SBI_SOURCE } from "../lib/pdfRateWorker";
+import { readQuote as fetchBankQuote } from "./helpers/readQuote";
 import { computeQuoteCost } from "../lib/costEngine";
 
 // Real extracted text shapes from each bank's own published PDF (abbreviated
@@ -33,7 +34,7 @@ const stubDeps = (text: string) => ({
   nowIso: () => "2026-10-25T12:00:00.000Z",
 });
 
-describe("fetchBankQuote", () => {
+describe("reading a rate document into a quote", () => {
   it("builds a correct Quote from HDFC's real PDF text shape", async () => {
     const quote = await fetchBankQuote(HDFC_SOURCE, BENCHMARK_RATE, stubDeps(HDFC_FIXTURE_TEXT));
     expect(quote.provider_id).toBe("hdfc");
@@ -127,7 +128,7 @@ describe("published_at (the date printed on the bank's PDF)", () => {
   });
 });
 
-describe("fetchBankQuote integrated with Task 2's computeQuoteCost", () => {
+describe("rate document quotes integrated with Task 2's computeQuoteCost", () => {
   it("SBI's real stated minimum correctly excludes the standard €1000 comparison amount", async () => {
     const quote = await fetchBankQuote(SBI_SOURCE, BENCHMARK_RATE, stubDeps(SBI_FIXTURE_TEXT));
     const result = computeQuoteCost(quote, BENCHMARK_RATE, 1000);

@@ -39,7 +39,7 @@ Comparable products already exist (Monito, CompareRemit, MoneyTransferComparison
 | FR-1 | User can input a EUR amount and see a ranked list of providers by total INR received / total cost |
 | FR-2 | Each result shows: provider name, effective exchange rate, fee (flat + %), total cost in EUR, total INR received |
 | FR-3 | Results are benchmarked against a displayed mid-market reference rate so users see the markup, not just the raw rate |
-| FR-4 | Each provider result displays its own "last fetched" timestamp — not a single page-level timestamp. A quote older than the cache freshness window (5–10 min, §7.5) triggers a re-fetch on the next query, or is flagged stale if the re-fetch fails |
+| FR-4 | Each result shows its own rate date and download time. Rates are collected on a schedule by the worker. A rate older than the freshness limit (2 India working days) is shown as unavailable, never as current. *(Revised 2026-12-14 by the download-worker design: no visit ever fetches.)* |
 | FR-5 | Provider listings that are affiliate-linked are disclosed as such |
 | FR-6 | If the entered amount is below a provider's stated minimum, that provider is excluded from results with a visible reason ("minimum transfer: €X"), not silently dropped |
 | FR-7 | If a provider's quote fetch fails or errors (distinct from staleness in FR-4), it is shown as "temporarily unavailable" rather than omitted without explanation |
@@ -67,7 +67,7 @@ Decomposed by function, not by currency/provider — currency/corridor support i
 | 7.2 | Provider quote acquisition | Per-provider adapter fetching rate + fee for a given amount (API / scrape / manual) | Frozen schema from 7.3/7.4 |
 | 7.3 | Normalization / cost engine | Converts each provider's raw quote into one comparable total-cost figure | Nothing — pure function, testable with fixtures |
 | 7.4 | Storage & schema | Persists providers, corridors, quotes, timestamps, history | Schema decisions from 7.3 |
-| 7.5 | Fetch-and-cache layer | Fetches on query with a short per-provider cache (5–10 min), retries, falls back to last-known-good on failure | Generic infra, no knowledge of provider internals |
+| 7.5 | Scheduled worker | A scheduled worker downloads, checks and stores; the website only reads. *(Revised 2026-12-14: replaces fetch-on-query with a short cache; see `docs/superpowers/specs/2026-12-14-download-worker-design.md`.)* | Generic infra, no knowledge of provider internals |
 | 7.6 | Data QA / anomaly monitoring | Flags null, stale, or implausible fetched rates | 7.2's output shape |
 | 7.7 | Comparison query API | Given amount + corridor, returns ranked provider list | Reads 7.4, calls 7.3 |
 | 7.8 | Frontend / UI | Input form, ranked results, disclosures | 7.7's API contract |

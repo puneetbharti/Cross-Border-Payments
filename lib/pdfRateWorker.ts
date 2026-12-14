@@ -31,14 +31,6 @@ export interface RateSource extends DownloadSpec {
   parseDate: (text: string) => string | null;
 }
 
-/** @deprecated kept for existing imports; every source is a RateSource. */
-export type PdfSource = RateSource;
-
-// Fetches the raw bytes of a source document (PDF or HTML). Production
-// uses secureSourceFetch (lib/fetch/sourceFetcher.ts).
-export interface PdfFetchLike {
-  (source: RateSource): Promise<ArrayBuffer>;
-}
 
 export interface PdfTextExtractor {
   (data: ArrayBuffer): Promise<string>;
@@ -320,12 +312,3 @@ export function buildQuote(
   };
 }
 
-export async function fetchBankQuote(
-  source: RateSource,
-  benchmarkRate: number,
-  deps: { fetchPdf: PdfFetchLike; extractText: PdfTextExtractor; nowIso: () => string }
-): Promise<Quote> {
-  const bytes = new Uint8Array(await deps.fetchPdf(source));
-  const reading = await readRateDocument(source, bytes, deps.extractText);
-  return buildQuote(source, { ...reading, fetchedAt: deps.nowIso() }, benchmarkRate);
-}

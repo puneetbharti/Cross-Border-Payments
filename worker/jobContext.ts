@@ -6,7 +6,7 @@ import type { RunOutcome } from "../lib/db/runs";
 import { downloadSource, type DownloadSpec } from "../lib/fetch/download";
 import { SourceFetchError, outcomeFor } from "../lib/fetch/errors";
 import type { RobotsCache } from "../lib/fetch/robots";
-import type { FetchFn } from "../lib/httpUtil";
+import type { FetchFn } from "../lib/fetch/secureFetch";
 import type { PdfTextExtractor } from "../lib/pdfRateWorker";
 
 export interface JobContext {

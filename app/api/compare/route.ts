@@ -1,6 +1,15 @@
-import { loadRates } from "@/lib/rateService";
+import { connection } from "next/server";
 import { computeQuoteCost, formatDisplayAmount } from "@/lib/costEngine";
+import { loadComparison } from "@/lib/read/comparison";
+import { getReader } from "@/lib/read/reader";
 
+const COLLECTING = {
+  error: "collecting",
+  message: "Rates are being collected. Please check back in a few minutes.",
+};
+
+// GET /api/compare?amount=1000 — reads only what the worker stored; never
+// downloads.
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const amountParam = url.searchParams.get("amount");
@@ -10,32 +19,22 @@ export async function GET(request: Request) {
     return Response.json({ error: "amount must be a positive number" }, { status: 400 });
   }
 
-  let rates;
-  try {
-    rates = await loadRates();
-  } catch {
-    return Response.json({ error: "benchmark rate unavailable" }, { status: 503 });
-  }
-  const { benchmark, quotes, failures } = rates;
+  await connection(); // the database is read per request, never at build time
+  const comparison = loadComparison(getReader(), Date.now());
+  if (comparison.state === "collecting") return Response.json(COLLECTING, { status: 503 });
+  const { benchmark, quotes, unavailable } = comparison;
 
-  const costed = quotes.map(({ quote, stale }) => ({
-    quote,
-    stale,
-    cost: computeQuoteCost(quote, benchmark.rate, amount),
-  }));
+  const costed = quotes.map((quote) => ({ quote, cost: computeQuoteCost(quote, benchmark.rate, amount) }));
   costed.sort((a, b) => (b.cost.amount_received ?? -Infinity) - (a.cost.amount_received ?? -Infinity));
 
-  const results = costed.map(({ quote, stale, cost }) => ({
+  const results = costed.map(({ quote, cost }) => ({
     provider_id: quote.provider_id,
     provenance: quote.provenance,
-    // `?? null`: quotes cached in SQLite before published_at existed don't
-    // carry the field — report "unknown" rather than omit it.
     published_at: quote.published_at ?? null,
     // false when the bank doesn't publish an inward fee: the cost then
     // excludes it, and the UI must say so rather than show a confirmed €0.
     fee_stated: quote.flat_fee !== null,
     fetched_at: quote.fetched_at,
-    stale,
     excluded_reason: cost.excluded_reason,
     amount_received: cost.amount_received !== null ? formatDisplayAmount(cost.amount_received) : null,
     effective_rate: cost.effective_rate,
@@ -44,10 +43,5 @@ export async function GET(request: Request) {
       cost.rate_markup_to_currency !== null ? formatDisplayAmount(cost.rate_markup_to_currency) : null,
   }));
 
-  return Response.json({
-    benchmark: { rate: benchmark.rate, asOf: benchmark.asOf, stale: benchmark.stale },
-    amount,
-    results,
-    failures,
-  });
+  return Response.json({ benchmark, amount, results, unavailable });
 }

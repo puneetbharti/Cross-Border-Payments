@@ -1,7 +1,7 @@
 // robots.txt, following RFC 9309: the rules a site publishes for automated
 // tools. We honour them; a source they forbid needs a manual import instead.
 
-import type { FetchFn } from "../httpUtil";
+import type { FetchFn } from "./secureFetch";
 import { SourceFetchError } from "./errors";
 import { secureFetch } from "./secureFetch";
 

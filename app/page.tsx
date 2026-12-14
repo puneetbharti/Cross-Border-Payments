@@ -13,7 +13,6 @@ interface CompareResult {
   published_at: string | null;
   fee_stated: boolean;
   fetched_at: string;
-  stale: boolean;
   excluded_reason: string | null;
   amount_received: string | null;
   effective_rate: number | null;
@@ -21,26 +20,29 @@ interface CompareResult {
   rate_markup_to_currency: string | null;
 }
 
-interface CompareFailure {
+// A bank with no rate to show, and why (e.g. "no new rate since 11 Dec").
+interface Unavailable {
   bankId: string;
-  error: string;
+  reason: string;
 }
 
 interface CompareResponse {
-  benchmark: { rate: number; asOf: string; stale: boolean };
+  // overdue: a newer ECB reference rate should exist but hasn't arrived yet.
+  benchmark: { rate: number; asOf: string; overdue: boolean };
   amount: number;
   results: CompareResult[];
-  failures: CompareFailure[];
+  unavailable: Unavailable[];
 }
 
 interface CompareErrorResponse {
   error: string;
+  // Set with error "collecting": rates haven't been collected yet.
+  message?: string;
 }
 
 interface Route {
   providerId: string;
   excluded: false;
-  stale: boolean;
   publishedAt: string | null;
   fetchedAt: string;
   feeStated: boolean;
@@ -142,7 +144,12 @@ function formatPublishedAt(publishedAt: string | null): string {
   return `Rates dated ${date}, ${time} IST`;
 }
 
-// When this server downloaded the PDF, in the viewer's own time zone.
+// An ECB reference-rate date ("2026-12-11") as "11 Dec 2026".
+function formatEcbDate(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+// When the worker downloaded the bank's document, in the viewer's own time zone.
 function formatFetchedAt(fetchedAt: string): string {
   const when = new Date(fetchedAt);
   return `downloaded ${when.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
@@ -157,15 +164,19 @@ export default function Page() {
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [collecting, setCollecting] = useState<string | null>(null);
 
   const runCompare = useCallback(async (amountValue: number) => {
     setLoading(true);
     setError(null);
+    setCollecting(null);
     try {
       const res = await fetch(`/api/compare?amount=${encodeURIComponent(amountValue)}`);
       const json = (await res.json()) as CompareResponse | CompareErrorResponse;
       if (!res.ok) {
-        setError("error" in json ? json.error : "Something went wrong");
+        const failure = json as CompareErrorResponse;
+        if (failure.error === "collecting") setCollecting(failure.message ?? "Rates are being collected.");
+        else setError(failure.error ?? "Something went wrong");
       } else {
         setData(json as CompareResponse);
       }
@@ -201,7 +212,6 @@ export default function Page() {
       return {
         providerId: r.provider_id,
         excluded: false,
-        stale: r.stale,
         publishedAt: r.published_at,
         fetchedAt: r.fetched_at,
         // `?? true`: responses from before fee_stated existed only had banks
@@ -466,7 +476,6 @@ export default function Page() {
                       onClick={() => setReceiverId(r.providerId)}
                     >
                       {providerName(r.providerId)}
-                      {r.stale ? " (stale)" : ""}
                     </button>
                   ))}
                   {excludedRoutes.map((r) => (
@@ -481,6 +490,7 @@ export default function Page() {
             {/* results */}
             {loading && !data && <p style={{ marginTop: 20 }}>Fetching live rates…</p>}
             {error && <p style={{ marginTop: 20, color: "#A33A2B" }}>{error}</p>}
+            {collecting && <p style={{ marginTop: 20, color: "#4A5660" }}>{collecting}</p>}
 
             {data && pick && bestRoute && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: "32px 44px", alignItems: "flex-start", marginTop: 28 }}>
@@ -529,7 +539,9 @@ export default function Page() {
                   {benchmarkRate !== null && (
                     <div style={{ marginTop: 20, fontSize: 14, color: "#4A5660" }}>
                       Interbank reference rate today: 1 EUR = ₹{benchmarkRate.toFixed(4)}
-                      {data.benchmark.stale ? " (stale — showing last known good)" : ""}
+                      {data.benchmark.overdue
+                        ? ` · ECB reference rate for the latest working day not yet received; showing ${formatEcbDate(data.benchmark.asOf)}`
+                        : ""}
                     </div>
                   )}
                 </div>
@@ -590,7 +602,7 @@ export default function Page() {
                             <span>
                               <span style={{ fontWeight: 600 }}>{providerName(r.providerId)}</span>{" "}
                               <span style={{ fontSize: 12, color: "#4A5660" }}>
-                                live, bank-published{r.stale ? " · stale" : ""}
+                                live, bank-published
                               </span>
                               {rank === 0 && (
                                 <span
@@ -630,9 +642,8 @@ export default function Page() {
                               </span>
                             )}
                           </span>
-                          <span style={{ display: "block", marginTop: 2, fontSize: 12, color: r.stale ? "#A33A2B" : "#4A5660" }}>
+                          <span style={{ display: "block", marginTop: 2, fontSize: 12, color: "#4A5660" }}>
                             {formatPublishedAt(r.publishedAt)} · {formatFetchedAt(r.fetchedAt)}
-                            {r.stale ? " · couldn't refresh, showing last copy" : ""}
                             {r.feeStated ? "" : " · bank's inward fee not published, not included"}
                           </span>
                         </button>
@@ -648,15 +659,21 @@ export default function Page() {
               </div>
             )}
 
-            {data?.failures && data.failures.length > 0 && (
-              <p style={{ marginTop: 16, fontSize: 13, color: "#A33A2B" }}>
-                Temporarily unavailable: {data.failures.map((f) => providerName(f.bankId)).join(", ")}
-              </p>
+            {data?.unavailable && data.unavailable.length > 0 && (
+              <div style={{ marginTop: 16, fontSize: 13, color: "#4A5660" }}>
+                <div style={{ fontWeight: 600 }}>Temporarily unavailable</div>
+                {data.unavailable.map((u) => (
+                  <div key={u.bankId}>
+                    {providerName(u.bankId)}: {u.reason}
+                  </div>
+                ))}
+              </div>
             )}
 
             <div style={{ marginTop: 24, fontSize: 13, color: "#4A5660" }}>
-              Indian bank rates are live, pulled from each bank&apos;s own published rate card (PDF or web page), with
-              the date each bank printed on it. European bank fees (Germany, Belgium, France) are each bank&apos;s published
+              Indian bank rates are collected four times each India working day from each bank&apos;s own published
+              rate card (PDF or web page), with the date each bank printed on it; a rate more than two working days old
+              is not shown. European bank fees (Germany, Belgium, France) are each bank&apos;s published
               fee for an online transfer in euros to India with shared charges (SHA); intermediary banks may deduct further charges in transit,
               which no bank publishes in advance. Figures tagged
               &quot;sample&quot; on the sending side are illustrative placeholders, not sourced from any bank or provider.

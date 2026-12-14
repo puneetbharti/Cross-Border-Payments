@@ -1,5 +1,5 @@
+import { readQuote as fetchBankQuote } from "./helpers/readQuote";
 import {
-  fetchBankQuote,
   htmlToText,
   ICICI_SOURCE,
   INDUSIND_SOURCE,

@@ -3,8 +3,9 @@
 // one time limit for the whole exchange, and a size cap enforced while
 // reading (a missing or wrong Content-Length can't get around it).
 
-import type { FetchFn } from "../httpUtil";
 import { SourceFetchError } from "./errors";
+
+export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 export const USER_AGENT_PRODUCT = "EurInrRateCollector";
 const COLLECTOR_VERSION = "0.1.0";
