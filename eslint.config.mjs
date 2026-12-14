@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Not project source: the design mockup (with vendored React) and the
+    // bundled worker output of `npm run build:worker`.
+    "Design/**",
+    "dist/**",
   ]),
 ]);
 

@@ -9,14 +9,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# ---- builder: build the Next.js app ----
+# ---- builder: build the Next.js app and bundle the worker (dist/) ----
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN npm run build && npm run build:worker
 
-# ---- runner: production image ----
+# ---- runner: production image, shared by both services ----
+# web:    next start (the default CMD below)
+# worker: node dist/worker.mjs (set in docker-compose.yml)
 # Deliberately NOT output: "standalone" — its dependency tracer dropped
 # pdfjs-dist's optional @napi-rs/canvas (DOMMatrix polyfill), which pdf-parse
 # needs at runtime even for text-only extraction, crashing every /api/compare
@@ -34,6 +36,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/next.config.ts ./next.config.ts
+COPY --from=builder /app/dist ./dist
 
 RUN mkdir -p /app/data && chown nextjs:nodejs /app/data
 VOLUME ["/app/data"]
