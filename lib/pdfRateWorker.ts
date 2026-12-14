@@ -1,6 +1,9 @@
-import { PDFParse } from "pdf-parse";
 import type { Quote } from "./types";
 import { fetchWithTimeout } from "./httpUtil";
+import { htmlToText } from "./fetch/extractText";
+
+// Moved to lib/fetch/extractText.ts; re-exported for existing imports.
+export { htmlToText, extractPdfText } from "./fetch/extractText";
 
 // One bank's officially published EUR→INR card rate. Most publish a daily
 // PDF; some publish the same table as an HTML page instead. Either way the
@@ -38,25 +41,6 @@ export interface PdfTextExtractor {
 }
 
 // ---------- text helpers ----------
-
-const ENTITIES: Record<string, string> = { amp: "&", nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
-
-// Reduces an HTML page to text with every tag boundary turned into " | ",
-// so table cells stay distinguishable: "<td>EUR</td><td>99.24</td>" becomes
-// "EUR | 99.24".
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<[^>]+>/g, " | ")
-    .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (m, name: string) => {
-      if (name.startsWith("#x") || name.startsWith("#X")) return String.fromCharCode(parseInt(name.slice(2), 16));
-      if (name.startsWith("#") && name !== "#39") return String.fromCharCode(Number(name.slice(1)));
-      return ENTITIES[name.toLowerCase()] ?? m;
-    })
-    .replace(/\s+/g, " ")
-    .replace(/(\s*\|\s*)+/g, " | ");
-}
 
 // First number after a pattern; `column` picks the nth number (1-based).
 function numberAfter(text: string, label: RegExp, column = 1): number | null {
@@ -305,12 +289,3 @@ export const httpFetchPdf: PdfFetchLike = async (url, timeoutMs = DEFAULT_FETCH_
   return response.arrayBuffer();
 };
 
-export const extractPdfText: PdfTextExtractor = async (data) => {
-  const parser = new PDFParse({ data });
-  try {
-    const result = await parser.getText();
-    return result.text;
-  } finally {
-    await parser.destroy();
-  }
-};
