@@ -1,6 +1,9 @@
+# One image, two services sharing one SQLite database on the cache-data
+# volume: the worker is the only writer; the website opens it read-only.
 services:
-  app:
+  web:
     build: .
+    command: ["node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
     ports:
       - "3030:3000"
     volumes:
@@ -13,5 +16,29 @@ services:
       retries: 3
       start_period: 15s
 
+  worker:
+    build: .
+    command: ["node", "dist/worker.mjs"]
+    volumes:
+      - cache-data:/app/data
+    environment:
+      # Optional: a URL added to the worker's User-Agent so banks can see
+      # who is fetching. Set it in the shell or in a .env file.
+      WORKER_CONTACT_URL: ${WORKER_CONTACT_URL:-}
+    restart: unless-stopped
+    # The worker stops within 8 s of SIGTERM, under Docker's default 10 s.
+    healthcheck:
+      # Healthy while the worker's heartbeat (written every minute) is
+      # less than 3 minutes old.
+      test: ["CMD", "node", "dist/healthcheck.mjs"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      # The first start backfills 90 days of ECB rates before the first
+      # heartbeat.
+      start_period: 120s
+
 volumes:
+  # Same volume name as before, so the existing data (including the old
+  # cache.sqlite rate history, which the worker imports once) carries over.
   cache-data:
