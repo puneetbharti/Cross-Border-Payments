@@ -35,7 +35,18 @@ export function importLegacyHistory(db: Db, legacyPath: string): number {
          (bank_id, published_key, published_at, day, observed_ms, rate, usd_rate, benchmark_rate, document_sha, run_id, fetched_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)`
     );
+    // Copied rows that got no ECB rate (the copy ran before any ECB rate was
+    // stored) are filled in on later runs. Copied rows are the ones with no
+    // document; the worker always records one.
+    const missing = db.prepare(
+      "SELECT bank_id, published_key, day FROM bank_rates WHERE benchmark_rate IS NULL AND document_sha IS NULL"
+    );
+    const fill = db.prepare("UPDATE bank_rates SET benchmark_rate = ? WHERE bank_id = ? AND published_key = ?");
     return db.transaction(() => {
+      for (const r of missing.all() as { bank_id: string; published_key: string; day: string }[]) {
+        const ecb = benchmarkOnOrBefore(db, r.day)?.rate;
+        if (ecb !== undefined) fill.run(ecb, r.bank_id, r.published_key);
+      }
       let added = 0;
       for (const r of rows) {
         if (!Number.isFinite(r.rate) || r.rate <= 0) continue;

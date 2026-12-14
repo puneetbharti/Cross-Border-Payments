@@ -40,6 +40,15 @@ describe("importLegacyHistory", () => {
     expect(latestBankRate(db, "icici")!.benchmarkRate).toBe(100.1);
   });
 
+  it("fills in the ECB rate on a later run when the first ran before the ECB backfill", () => {
+    expect(importLegacyHistory(db, legacyFile)).toBe(2);
+    expect(latestBankRate(db, "hdfc")!.benchmarkRate).toBeNull();
+    upsertBenchmark(db, { date: "2026-12-11", rate: 100.004, fetchedAt: "2026-12-14T00:00:00.000Z", runId: null });
+    importLegacyHistory(db, legacyFile);
+    expect(latestBankRate(db, "hdfc")!.benchmarkRate).toBe(100.004);
+    expect(latestBankRate(db, "icici")!.benchmarkRate).toBe(100.004);
+  });
+
   it("running twice adds nothing the second time", () => {
     importLegacyHistory(db, legacyFile);
     expect(importLegacyHistory(db, legacyFile)).toBe(0);

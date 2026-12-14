@@ -29,13 +29,14 @@ export function openWriter(dbPath: string, nowIso: () => string = () => new Date
   return db;
 }
 
-// Null when there is nothing to read yet: no file, or a schema the worker
-// hasn't brought up to date. The website then says rates are being collected.
+// Null when there is nothing this code can read: no file, a schema the worker
+// hasn't brought up to date, or one written by newer code (after a rollback).
+// The website then says rates are being collected.
 export function openReader(dbPath: string): Db | null {
   if (!fs.existsSync(dbPath)) return null;
   const db = new Database(dbPath, { readonly: true, fileMustExist: true });
   db.pragma("busy_timeout = 5000");
-  if (schemaVersion(db) < SCHEMA_VERSION) {
+  if (schemaVersion(db) !== SCHEMA_VERSION) {
     db.close();
     return null;
   }

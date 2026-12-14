@@ -37,6 +37,14 @@ describe("connections", () => {
     expect(openReader(file)).toBeNull();
   });
 
+  it("openReader returns null for a database written by newer code", () => {
+    const file = path.join(tmp, "rates.sqlite");
+    const writer = openWriter(file);
+    writer.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(SCHEMA_VERSION + 1, "2026-12-14T00:00:00.000Z");
+    writer.close();
+    expect(openReader(file)).toBeNull();
+  });
+
   it("the reader sees committed writes and cannot write", () => {
     const file = path.join(tmp, "rates.sqlite");
     const writer = openWriter(file);
