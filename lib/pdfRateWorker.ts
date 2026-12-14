@@ -279,17 +279,21 @@ export async function readRateDocument(
   return { rate, usdRate, publishedAt: source.parseDate(text) };
 }
 
-export async function fetchBankQuote(
+// The Quote the cost engine works with, from a bank's reading and its
+// source definition (inward fee, amount limits, USD cap).
+export function buildQuote(
   source: RateSource,
-  benchmarkRate: number,
-  deps: { fetchPdf: PdfFetchLike; extractText: PdfTextExtractor; nowIso: () => string }
-): Promise<Quote> {
-  const bytes = new Uint8Array(await deps.fetchPdf(source));
-  const { rate: ttBuyingRateInr, usdRate, publishedAt } = await readRateDocument(source, bytes, deps.extractText);
-
+  reading: { rate: number; usdRate: number | null; publishedAt: string | null; fetchedAt: string },
+  benchmarkRate: number
+): Quote {
+  const ttBuyingRateInr = reading.rate;
   let maxInr = source.amountTierInr.max;
-  if (source.maxUsd !== undefined && usdRate !== null) {
-    const usdCapInr = source.maxUsd * usdRate;
+  if (source.maxUsd !== undefined) {
+    if (!isValidRate(reading.usdRate)) {
+      // Dropping the cap would present the card rate as valid for any amount.
+      throw new Error(`no USD rate for ${source.bankId}'s USD ${source.maxUsd} limit`);
+    }
+    const usdCapInr = source.maxUsd * reading.usdRate;
     maxInr = maxInr === null ? usdCapInr : Math.min(maxInr, usdCapInr);
   }
 
@@ -311,7 +315,17 @@ export async function fetchBankQuote(
     quoted_rate: ttBuyingRateInr,
     eligibility: null,
     provenance: source.format === "html" ? "official_webpage" : "official_document",
-    published_at: publishedAt,
-    fetched_at: deps.nowIso(),
+    published_at: reading.publishedAt,
+    fetched_at: reading.fetchedAt,
   };
+}
+
+export async function fetchBankQuote(
+  source: RateSource,
+  benchmarkRate: number,
+  deps: { fetchPdf: PdfFetchLike; extractText: PdfTextExtractor; nowIso: () => string }
+): Promise<Quote> {
+  const bytes = new Uint8Array(await deps.fetchPdf(source));
+  const reading = await readRateDocument(source, bytes, deps.extractText);
+  return buildQuote(source, { ...reading, fetchedAt: deps.nowIso() }, benchmarkRate);
 }
