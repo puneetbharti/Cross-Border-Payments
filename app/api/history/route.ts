@@ -10,6 +10,10 @@ export async function GET(request: Request) {
   if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) {
     return Response.json({ error: `days must be a whole number from 1 to ${MAX_DAYS}` }, { status: 400 });
   }
-  const sinceDate = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
-  return Response.json({ days, sinceDate, ...getRateHistory(db, { sinceDate }) });
+  const now = Date.now();
+  const sinceDate = new Date(now - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  // untilDate lets the chart lay out its x-axis without reading the clock
+  // while rendering (which pre-rendering with cacheComponents forbids).
+  const untilDate = new Date(now).toISOString().slice(0, 10);
+  return Response.json({ days, sinceDate, untilDate, ...getRateHistory(db, { sinceDate }) });
 }

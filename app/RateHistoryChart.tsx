@@ -8,6 +8,7 @@ import type { Point } from "@/lib/historyChart";
 interface HistoryResponse {
   days: number;
   sinceDate: string;
+  untilDate: string;
   benchmark: Point[];
   banks: Record<string, Point[]>;
   collectingSince: string | null;
@@ -98,8 +99,7 @@ export default function RateHistoryChart({ nameOf }: { nameOf: (bankId: string) 
   }, [data, nameOf]);
 
   const visible = series.filter((s) => !hidden.has(s.id) && s.points.length > 0);
-  const today = new Date().toISOString().slice(0, 10);
-  const dates = data ? dateRange(data.sinceDate, today) : [];
+  const dates = data ? dateRange(data.sinceDate, data.untilDate) : [];
 
   const values = visible.flatMap((s) => s.points.map((p) => p.rate));
   const ticks = values.length ? niceTicks(Math.min(...values), Math.max(...values), 5) : [];
