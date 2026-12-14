@@ -74,6 +74,14 @@ describe("checkRobots", () => {
     expect(await checkRobots(url, { ...deps, fetchFn: broken.fetchFn })).toBe("unreachable");
   });
 
+  it("429 on robots.txt is a rate limit: unreachable, not cached", async () => {
+    const limited = counting(() => new Response("slow down", { status: 429 }));
+    const deps = { ...base, cache: createRobotsCache(), nowMs: () => 0, fetchFn: limited.fetchFn };
+    expect(await checkRobots(url, deps)).toBe("unreachable");
+    expect(await checkRobots(url, deps)).toBe("unreachable");
+    expect(limited.calls()).toBe(2);
+  });
+
   it("cache expires after 24 hours", async () => {
     let now = 0;
     const f = counting(() => new Response("User-agent: *\nDisallow: /in/"));

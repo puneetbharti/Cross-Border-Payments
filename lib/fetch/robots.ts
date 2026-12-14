@@ -122,9 +122,11 @@ export async function checkRobots(
       const productToken = deps.userAgent.split("/")[0];
       entry = parseRobots(new TextDecoder().decode(res.bytes), productToken);
     } catch (err) {
-      // RFC 9309: any 4xx means no restrictions; anything else means we
-      // can't know yet, so assume disallowed for now and don't cache it.
-      if (err instanceof SourceFetchError && err.kind === "http_status" && err.httpStatus! >= 400 && err.httpStatus! < 500) {
+      // RFC 9309: a 4xx means no restrictions — except 429, which is the
+      // site asking us to slow down, so it's treated like a 5xx. Anything
+      // else means we can't know yet: assume disallowed, don't cache it.
+      const status = err instanceof SourceFetchError && err.kind === "http_status" ? err.httpStatus! : 0;
+      if (status >= 400 && status < 500 && status !== 429) {
         entry = "allow_all";
       } else {
         return "unreachable";
