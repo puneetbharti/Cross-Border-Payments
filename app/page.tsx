@@ -2,12 +2,16 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { DIRECT_SENDER, computeSenderAddOn, getAllSenders } from "@/lib/sampleSenderModel";
-import { computeCombinedRoute } from "@/lib/routeRanking";
+import { DEFAULT_SENDER, computeSenderAddOn, getAllSenders } from "@/lib/sampleSenderModel";
+import type { SampleSender } from "@/lib/sampleSenderModel";
+import { computeCombinedRoute, sortPairingGrid } from "@/lib/routeRanking";
+import RateHistoryChart from "./RateHistoryChart";
 
 interface CompareResult {
   provider_id: string;
   provenance: string;
+  published_at: string | null;
+  fee_stated: boolean;
   fetched_at: string;
   stale: boolean;
   excluded_reason: string | null;
@@ -37,8 +41,17 @@ interface Route {
   providerId: string;
   excluded: false;
   stale: boolean;
+  publishedAt: string | null;
+  fetchedAt: string;
+  feeStated: boolean;
+  // The receiving bank's own rate, before any sender-side markup.
+  receiverRate: number;
   feeFromCurrency: number;
+  senderFeeFromCurrency: number;
+  receiverFeeFromCurrency: number;
+  netSendFromCurrency: number;
   effectiveRate: number;
+  rateMarkupToCurrency: number;
   amountReceived: number;
 }
 
@@ -101,15 +114,45 @@ function chipStyle(on: boolean): CSSProperties {
   };
 }
 
+const PROVIDER_NAMES: Record<string, string> = {
+  hdfc: "HDFC",
+  sbi: "SBI",
+  icici: "ICICI",
+  indusind: "IndusInd",
+  iob: "Indian Overseas Bank",
+  bob: "Bank of Baroda",
+  pnb: "PNB",
+  canara: "Canara Bank",
+};
+
 function providerName(providerId: string): string {
-  return providerId.toUpperCase();
+  return PROVIDER_NAMES[providerId] ?? providerId.toUpperCase();
+}
+
+// The bank's own "rates as of" stamp, kept in IST (the zone the bank
+// publishes in) so it reads the same as the PDF itself. A date-only value
+// ("2026-12-11") has no time to show.
+function formatPublishedAt(publishedAt: string | null): string {
+  if (publishedAt === null) return "Rate date not stated";
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(publishedAt);
+  const when = new Date(dateOnly ? `${publishedAt}T00:00:00+05:30` : publishedAt);
+  const date = when.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+  if (dateOnly) return `Rates dated ${date}`;
+  const time = when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  return `Rates dated ${date}, ${time} IST`;
+}
+
+// When this server downloaded the PDF, in the viewer's own time zone.
+function formatFetchedAt(fetchedAt: string): string {
+  const when = new Date(fetchedAt);
+  return `downloaded ${when.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 }
 
 export default function Page() {
   const [amount, setAmount] = useState(1000);
   const [amountText, setAmountText] = useState("1,000");
   const [active, setActive] = useState<"amount" | "from" | "to">("amount");
-  const [senderId, setSenderId] = useState(DIRECT_SENDER.id);
+  const [senderId, setSenderId] = useState(DEFAULT_SENDER.id);
   const [receiverId, setReceiverId] = useState<string | null>(null);
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -155,7 +198,18 @@ export default function Page() {
         { effectiveRate: r.effective_rate, feeFromCurrency: parseFloat(r.fee_from_currency ?? "0") },
         senderAddOn
       );
-      return { providerId: r.provider_id, excluded: false, stale: r.stale, ...combined };
+      return {
+        providerId: r.provider_id,
+        excluded: false,
+        stale: r.stale,
+        publishedAt: r.published_at,
+        fetchedAt: r.fetched_at,
+        // `?? true`: responses from before fee_stated existed only had banks
+        // with published fees.
+        feeStated: r.fee_stated ?? true,
+        receiverRate: r.effective_rate,
+        ...combined,
+      };
     });
   }, [data, senderId, amount]);
 
@@ -175,7 +229,7 @@ export default function Page() {
   const benchmarkRate = data?.benchmark.rate ?? null;
   const benchmarkAmount = benchmarkRate !== null ? amount * benchmarkRate : null;
 
-  const sender = senders.find((s) => s.id === senderId) ?? DIRECT_SENDER;
+  const sender = senders.find((s) => s.id === senderId) ?? DEFAULT_SENDER;
   const onlySender3 = senders.slice(0, 3);
   const moreSenders = senders.slice(3);
 
@@ -288,7 +342,7 @@ export default function Page() {
                     {sender.name}
                   </span>
                   <span style={{ display: "block", fontSize: 12, color: "#4A5660", marginTop: 2 }}>
-                    {sender.tag === "sample" ? "sample — not yet verified" : sender.kind}
+                    {senderCaption(sender)}
                   </span>
                 </span>
                 <ChevronDown />
@@ -458,28 +512,11 @@ export default function Page() {
                         ? "Best route for this amount."
                         : `The best route gives ${inr0(bestRoute.amountReceived - pick.amountReceived)} more.`}
                     </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 26px", marginTop: 12 }}>
-                      <div>
-                        <div style={{ fontSize: 13, color: "#4A5660" }}>Fee</div>
-                        <div style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{eur2(pick.feeFromCurrency)}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 13, color: "#4A5660" }}>Effective rate</div>
-                        <div style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-                          ₹{pick.effectiveRate.toFixed(4)}
-                        </div>
-                      </div>
-                    </div>
+                    <CostBreakdown amount={amount} sender={sender} route={pick} benchmarkRate={benchmarkRate} />
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 26px", marginTop: 14 }}>
-                      <div>
-                        <div style={{ fontSize: 13, color: "#4A5660" }}>They receive</div>
-                        <div style={{ fontWeight: 700, fontSize: 20, fontVariantNumeric: "tabular-nums", color: "#1B6F5A" }}>
-                          {inr0(pick.amountReceived)}
-                        </div>
-                      </div>
                       {benchmarkAmount !== null && (
                         <div>
-                          <div style={{ fontSize: 13, color: "#4A5660" }}>Below the interbank rate</div>
+                          <div style={{ fontSize: 13, color: "#4A5660" }}>Total cost vs the interbank rate</div>
                           <div style={{ fontWeight: 700, fontSize: 20, fontVariantNumeric: "tabular-nums", color: "#A33A2B" }}>
                             −{inr0(benchmarkAmount - pick.amountReceived)} (
                             {(((benchmarkAmount - pick.amountReceived) / benchmarkAmount) * 100).toFixed(2)}%)
@@ -593,6 +630,11 @@ export default function Page() {
                               </span>
                             )}
                           </span>
+                          <span style={{ display: "block", marginTop: 2, fontSize: 12, color: r.stale ? "#A33A2B" : "#4A5660" }}>
+                            {formatPublishedAt(r.publishedAt)} · {formatFetchedAt(r.fetchedAt)}
+                            {r.stale ? " · couldn't refresh, showing last copy" : ""}
+                            {r.feeStated ? "" : " · bank's inward fee not published, not included"}
+                          </span>
                         </button>
                       );
                     })}
@@ -613,7 +655,10 @@ export default function Page() {
             )}
 
             <div style={{ marginTop: 24, fontSize: 13, color: "#4A5660" }}>
-              HDFC and SBI figures are live, pulled from each bank&apos;s own published rate-card PDF. Figures tagged
+              Indian bank rates are live, pulled from each bank&apos;s own published rate card (PDF or web page), with
+              the date each bank printed on it. European bank fees (Germany, Belgium, France) are each bank&apos;s published
+              fee for an online transfer in euros to India with shared charges (SHA); intermediary banks may deduct further charges in transit,
+              which no bank publishes in advance. Figures tagged
               &quot;sample&quot; on the sending side are illustrative placeholders, not sourced from any bank or provider.
             </div>
           </div>
@@ -653,6 +698,19 @@ export default function Page() {
             />
             <span>More arrives</span>
           </div>
+        </div>
+      </section>
+
+      {/* ============ RATE HISTORY ============ */}
+      <section id="history" style={{ padding: "40px 0 40px" }}>
+        <div style={{ maxWidth: 1160, margin: "0 auto", padding: "0 32px", boxSizing: "border-box" }}>
+          <h2 style={{ margin: 0, fontFamily: "var(--font-serif)", fontWeight: 500, fontSize: "clamp(28px,3.6vw,40px)", lineHeight: 1.1, letterSpacing: "-0.015em" }}>
+            How the rates moved
+          </h2>
+          <p style={{ margin: "10px 0 24px", color: "#C9C4B6" }}>
+            Rupees per euro: each bank&apos;s TT buying rate for the day, against the ECB interbank reference rate.
+          </p>
+          <RateHistoryChart nameOf={providerName} />
         </div>
       </section>
 
@@ -749,11 +807,129 @@ function HowStep({ n, title, body }: { n: number; title: string; body: string })
   );
 }
 
-interface Sender {
-  id: string;
-  name: string;
-  kind: string;
-  tag: "live" | "sample";
+type Sender = SampleSender;
+
+// Step by step from what you send to what arrives: each bank's part on its
+// own line, so the sending bank's fee isn't blurred into the receiving bank's.
+function CostBreakdown({
+  amount,
+  sender,
+  route,
+  benchmarkRate,
+}: {
+  amount: number;
+  sender: Sender;
+  route: Route;
+  benchmarkRate: number | null;
+}) {
+  const senderLabel = `${sender.name}${sender.tag === "sample" ? " (sample)" : ""}`;
+  const receiverLabel = providerName(route.providerId);
+  const senderFxMarkup = route.netSendFromCurrency * (route.receiverRate - route.effectiveRate);
+  const receiverFxMarkup =
+    benchmarkRate !== null ? route.netSendFromCurrency * (benchmarkRate - route.receiverRate) : null;
+  const receiverFeeInr = route.receiverFeeFromCurrency * route.receiverRate;
+
+  const label: CSSProperties = { color: "#2B3944" };
+  const value: CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  const group: CSSProperties = { fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "#4A5660", paddingTop: 10 };
+  const note: CSSProperties = { fontSize: 12, color: "#4A5660" };
+
+  return (
+    <table style={{ width: "100%", marginTop: 12, borderCollapse: "collapse", fontSize: 14 }}>
+      <caption style={{ textAlign: "left", fontWeight: 600, fontSize: 13, color: "#4A5660" }}>Cost breakdown</caption>
+      <tbody>
+        <tr>
+          <td style={label}>You send</td>
+          <td style={value}>{eur2(amount)}</td>
+        </tr>
+
+        <tr>
+          <td colSpan={2} style={group}>Sending bank · {senderLabel}</td>
+        </tr>
+        <tr>
+          <td style={label}>
+            Transfer fee
+            <div style={note}>
+              {sender.tag === "published" && sender.source ? (
+                <>
+                  from its{" "}
+                  <a href={sender.source.url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
+                    price list
+                  </a>
+                  , shared charges (SHA)
+                </>
+              ) : (
+                "sample figure, not verified"
+              )}
+            </div>
+          </td>
+          <td style={value}>
+            −{eur2(route.senderFeeFromCurrency)}
+            {benchmarkRate !== null && route.senderFeeFromCurrency > 0 && (
+              <div style={note}>≈ {inr0(route.senderFeeFromCurrency * benchmarkRate)}</div>
+            )}
+          </td>
+        </tr>
+        {senderFxMarkup > 0.005 && (
+          <tr>
+            <td style={label}>
+              Exchange-rate markup
+              <div style={note}>sample figure, not verified</div>
+            </td>
+            <td style={value}>−{inr0(senderFxMarkup)}</td>
+          </tr>
+        )}
+
+        <tr>
+          <td colSpan={2} style={group}>Receiving bank · {receiverLabel}</td>
+        </tr>
+        <tr>
+          <td style={label}>Inward fee</td>
+          <td style={value}>
+            {route.feeStated
+              ? route.receiverFeeFromCurrency > 0
+                ? `−${inr0(receiverFeeInr)} (${eur2(route.receiverFeeFromCurrency)})`
+                : "none"
+              : "not published, not included"}
+          </td>
+        </tr>
+        <tr>
+          <td style={label}>Converted</td>
+          <td style={value}>{eur2(route.netSendFromCurrency)}</td>
+        </tr>
+        <tr>
+          <td style={label}>
+            Exchange-rate markup
+            <div style={note}>
+              its rate ₹{route.receiverRate.toFixed(4)}
+              {benchmarkRate !== null ? ` vs interbank ₹${benchmarkRate.toFixed(4)}` : ""}
+            </div>
+          </td>
+          <td style={value}>{receiverFxMarkup !== null ? `−${inr0(receiverFxMarkup)}` : ""}</td>
+        </tr>
+
+        <tr style={{ borderTop: "1px solid #A8A18E" }}>
+          <td style={{ ...label, fontWeight: 600, paddingTop: 8 }}>They receive</td>
+          <td style={{ ...value, fontWeight: 700, paddingTop: 8, color: "#1B6F5A" }}>{inr0(route.amountReceived)}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+// "Price list Oct 2026" for a published fee, so its age is visible.
+function senderCaption(s: Sender): string {
+  if (s.tag === "sample") return "sample — not yet verified";
+  if (s.tag === "published" && s.source) {
+    const asOf = new Date(`${s.source.asOf}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+    return `${senderKind(s)} · fee from price list, ${asOf}`;
+  }
+  return s.kind;
+}
+
+// "Bank wire · Belgium" when the sending account's country is known.
+function senderKind(s: Sender): string {
+  return s.country ? `${s.kind} · ${s.country}` : s.kind;
 }
 
 function PairingGrid({
@@ -773,11 +949,11 @@ function PairingGrid({
   selectedReceiver: string | null;
   onPick: (senderId: string, receiverId: string) => void;
 }) {
-  const receivers = results.filter((r) => r.excluded_reason === null && r.effective_rate !== null);
+  const available = results.filter((r) => r.excluded_reason === null && r.effective_rate !== null);
 
   const values: { senderId: string; receiverId: string; amountReceived: number }[] = [];
   senders.forEach((s) => {
-    receivers.forEach((r) => {
+    available.forEach((r) => {
       const addOn = computeSenderAddOn(s.id, amount);
       const combined = computeCombinedRoute(
         amount,
@@ -788,6 +964,16 @@ function PairingGrid({
       values.push({ senderId: s.id, receiverId: r.provider_id, amountReceived: combined.amountReceived });
     });
   });
+  const amountFor = (senderId: string, receiverId: string) =>
+    values.find((v) => v.senderId === senderId && v.receiverId === receiverId)?.amountReceived ?? -Infinity;
+  const order = sortPairingGrid(
+    senders.map((s) => s.id),
+    available.map((r) => r.provider_id),
+    amountFor
+  );
+  const rows = order.senders.map((id) => senders.find((s) => s.id === id)!);
+  const receivers = order.receivers.map((id) => available.find((r) => r.provider_id === id)!);
+
   const lo = Math.min(...values.map((v) => v.amountReceived));
   const hi = Math.max(...values.map((v) => v.amountReceived));
 
@@ -828,11 +1014,11 @@ function PairingGrid({
             <span style={{ fontSize: 12, color: "#8FA0AA" }}>live</span>
           </div>
         ))}
-        {senders.map((s) => (
+        {rows.map((s) => (
           <Fragment key={s.id}>
             <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 8px", fontSize: 15, fontWeight: 600 }}>
               <span>{s.name}</span>
-              <span style={{ fontSize: 12, fontWeight: 400, color: "#8FA0AA" }}>{s.tag === "sample" ? "sample" : s.kind}</span>
+              <span style={{ fontSize: 12, fontWeight: 400, color: "#8FA0AA" }}>{s.tag === "sample" ? "sample" : senderKind(s)}</span>
             </div>
             {receivers.map((r) => {
               const v = values.find((x) => x.senderId === s.id && x.receiverId === r.provider_id);

@@ -37,7 +37,11 @@ export interface Quote {
   fx_spread_bps: number;
   quoted_rate: number;
   eligibility: string | null;
-  provenance: "official_api" | "manual_entry" | "official_document";
+  provenance: "official_api" | "manual_entry" | "official_document" | "official_webpage";
+  // When the provider says the rate applies from (for a PDF, the date
+  // printed on it), as ISO 8601 — null when the source doesn't state one.
+  // Distinct from fetched_at, which is when we downloaded it.
+  published_at: string | null;
   fetched_at: string;
 }
 

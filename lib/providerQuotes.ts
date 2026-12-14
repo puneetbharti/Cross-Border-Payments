@@ -1,5 +1,5 @@
-import { fetchBankQuote, HDFC_SOURCE, SBI_SOURCE } from "./pdfRateWorker";
-import type { PdfFetchLike, PdfSource, PdfTextExtractor } from "./pdfRateWorker";
+import { fetchBankQuote, BANK_SOURCES } from "./pdfRateWorker";
+import type { PdfFetchLike, RateSource, PdfTextExtractor } from "./pdfRateWorker";
 import type { Quote } from "./types";
 import type { CacheStore } from "./cacheStore";
 
@@ -35,7 +35,7 @@ export async function getAllProviderQuotes(
     nowMs: () => number;
     cacheTtlMs: number;
   },
-  sources: PdfSource[] = [HDFC_SOURCE, SBI_SOURCE]
+  sources: RateSource[] = BANK_SOURCES
 ): Promise<ProviderQuotesResult> {
   const quotes: ProviderQuoteResult[] = [];
   const failures: ProviderQuoteFailure[] = [];

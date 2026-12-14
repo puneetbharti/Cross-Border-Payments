@@ -1,0 +1,15 @@
+import { db } from "@/lib/rateService";
+import { getRateHistory } from "@/lib/rateHistory";
+
+const MAX_DAYS = 365;
+
+// GET /api/history?days=30 — daily bank rates and ECB reference rates.
+export async function GET(request: Request) {
+  const daysParam = new URL(request.url).searchParams.get("days");
+  const days = daysParam === null ? 30 : Number(daysParam);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) {
+    return Response.json({ error: `days must be a whole number from 1 to ${MAX_DAYS}` }, { status: 400 });
+  }
+  const sinceDate = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  return Response.json({ days, sinceDate, ...getRateHistory(db, { sinceDate }) });
+}
