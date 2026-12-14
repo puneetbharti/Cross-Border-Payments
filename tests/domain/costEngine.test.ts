@@ -1,5 +1,5 @@
-import { computeQuoteCost, formatDisplayAmount } from "../lib/costEngine";
-import type { Quote } from "../lib/types";
+import { computeQuoteCost, formatDisplayAmount } from "../../lib/domain/costEngine";
+import type { Quote } from "../../lib/domain/types";
 
 const baseQuote: Quote = {
   provider_id: "test-provider",

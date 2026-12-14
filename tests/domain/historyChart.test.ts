@@ -1,4 +1,4 @@
-import { dateRange, niceTicks, valueAt } from "../lib/historyChart";
+import { dateRange, niceTicks, valueAt } from "../../lib/domain/historyChart";
 
 describe("historyChart helpers", () => {
   it("dateRange lists every calendar day, inclusive", () => {

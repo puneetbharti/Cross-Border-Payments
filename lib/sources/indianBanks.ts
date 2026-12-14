@@ -1,10 +1,10 @@
-import type { Quote } from "./types";
-import { htmlToText } from "./fetch/extractText";
-import type { DownloadSpec } from "./fetch/download";
-import { checkIdentity } from "./fetch/verify";
+import type { Quote } from "../domain/types";
+import { htmlToText } from "../fetch/extractText";
+import type { DownloadSpec } from "../fetch/download";
+import { checkIdentity } from "../fetch/verify";
 
 // Moved to lib/fetch/extractText.ts; re-exported for existing imports.
-export { htmlToText, extractPdfText } from "./fetch/extractText";
+export { htmlToText, extractPdfText } from "../fetch/extractText";
 
 // One bank's officially published EUR→INR card rate. Most publish a daily
 // PDF; some publish the same table as an HTML page instead. Either way the

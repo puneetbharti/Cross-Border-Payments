@@ -1,7 +1,7 @@
 import { openWriter, type Db } from "../../lib/db/connection";
 import { insertBankRate, upsertBenchmark } from "../../lib/db/rates";
 import { finishRun, startRun } from "../../lib/db/runs";
-import { BANK_SOURCES, HDFC_SOURCE, ICICI_SOURCE, buildQuote } from "../../lib/pdfRateWorker";
+import { BANK_SOURCES, HDFC_SOURCE, ICICI_SOURCE, buildQuote } from "../../lib/sources/indianBanks";
 import { loadComparison } from "../../lib/read/comparison";
 
 const NOW = Date.parse("2026-12-14T12:00:00Z"); // Mon 17:30 IST, 13:00 Berlin

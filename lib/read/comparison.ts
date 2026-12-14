@@ -4,8 +4,8 @@
 import type { Db } from "../db/connection";
 import { latestBankRates, latestBenchmark } from "../db/rates";
 import { recentRuns } from "../db/runs";
-import { BANK_SOURCES, buildQuote, type RateSource } from "../pdfRateWorker";
-import type { Quote } from "../types";
+import { BANK_SOURCES, buildQuote, type RateSource } from "../sources/indianBanks";
+import type { Quote } from "../domain/types";
 import { ecbOverdue, isRateFresh, shortDate } from "./freshness";
 
 export type Comparison =

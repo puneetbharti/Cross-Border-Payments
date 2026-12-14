@@ -1,4 +1,4 @@
-import { computeCombinedRoute, sortPairingGrid } from "../lib/routeRanking";
+import { computeCombinedRoute, sortPairingGrid } from "../../lib/domain/routeRanking";
 
 describe("computeCombinedRoute", () => {
   const benchmarkRate = 90;

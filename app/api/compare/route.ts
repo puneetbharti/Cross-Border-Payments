@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { computeQuoteCost, formatDisplayAmount } from "@/lib/costEngine";
+import { computeQuoteCost, formatDisplayAmount } from "@/lib/domain/costEngine";
 import { loadComparison } from "@/lib/read/comparison";
 import { getReader } from "@/lib/read/reader";
 

@@ -7,7 +7,7 @@ import { downloadSource, type DownloadSpec } from "../lib/fetch/download";
 import { SourceFetchError, outcomeFor } from "../lib/fetch/errors";
 import type { RobotsCache } from "../lib/fetch/robots";
 import type { FetchFn } from "../lib/fetch/secureFetch";
-import type { PdfTextExtractor } from "../lib/pdfRateWorker";
+import type { PdfTextExtractor } from "../lib/sources/indianBanks";
 
 export interface JobContext {
   db: Db;

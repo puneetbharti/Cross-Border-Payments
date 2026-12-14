@@ -2,9 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { DEFAULT_SENDER, computeSenderAddOn, getAllSenders } from "@/lib/sampleSenderModel";
-import type { SampleSender } from "@/lib/sampleSenderModel";
-import { computeCombinedRoute, sortPairingGrid } from "@/lib/routeRanking";
+import { DEFAULT_SENDER, computeSenderAddOn, getAllSenders } from "@/lib/sources/sampleSenders";
+import type { SampleSender } from "@/lib/sources/sampleSenders";
+import { computeCombinedRoute, sortPairingGrid } from "@/lib/domain/routeRanking";
 import RateHistoryChart from "./RateHistoryChart";
 
 interface CompareResult {

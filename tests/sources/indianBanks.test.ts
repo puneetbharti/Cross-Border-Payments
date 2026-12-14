@@ -1,6 +1,6 @@
-import { HDFC_SOURCE, SBI_SOURCE } from "../lib/pdfRateWorker";
-import { readQuote as fetchBankQuote } from "./helpers/readQuote";
-import { computeQuoteCost } from "../lib/costEngine";
+import { HDFC_SOURCE, SBI_SOURCE } from "../../lib/sources/indianBanks";
+import { readQuote as fetchBankQuote } from "../helpers/readQuote";
+import { computeQuoteCost } from "../../lib/domain/costEngine";
 
 // Real extracted text shapes from each bank's own published PDF (abbreviated
 // to the rows needed, but copied verbatim from an actual extraction — not

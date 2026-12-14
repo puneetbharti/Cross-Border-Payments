@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { BANK_SOURCES } from "@/lib/pdfRateWorker";
+import { BANK_SOURCES } from "@/lib/sources/indianBanks";
 import { getReader } from "@/lib/read/reader";
 import { loadStatus } from "@/lib/read/status";
 

@@ -1,6 +1,6 @@
 import { unresolvedHeld } from "../../lib/db/heldReadings";
 import { insertBankRate, latestBankRate, upsertBenchmark } from "../../lib/db/rates";
-import type { RateSource } from "../../lib/pdfRateWorker";
+import type { RateSource } from "../../lib/sources/indianBanks";
 import { indianBankJob } from "../../worker/jobs/indianBankRates";
 import { fakeSite, makeContext, notFound } from "./helpers";
 

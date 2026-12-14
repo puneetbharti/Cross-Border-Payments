@@ -2,8 +2,8 @@
 // builds the Quote the website shows from it (buildQuote), so parser tests
 // check both steps with one call.
 
-import { buildQuote, readRateDocument, type PdfTextExtractor, type RateSource } from "../../lib/pdfRateWorker";
-import type { Quote } from "../../lib/types";
+import { buildQuote, readRateDocument, type PdfTextExtractor, type RateSource } from "../../lib/sources/indianBanks";
+import type { Quote } from "../../lib/domain/types";
 
 export interface ReadDeps {
   fetchPdf: (source: RateSource) => Promise<ArrayBuffer>;

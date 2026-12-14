@@ -1,12 +1,12 @@
+import { EUROPEAN_BANK_SENDERS } from "../../lib/sources/europeanBanks";
 import {
   DEFAULT_SENDER,
-  EUROPEAN_BANK_SENDERS,
   SAMPLE_SENDERS,
   computeSenderAddOn,
   getAllSenders,
-} from "../lib/sampleSenderModel";
+} from "../../lib/sources/sampleSenders";
 
-describe("sampleSenderModel", () => {
+describe("sampleSenders", () => {
   it("has no generic 'direct bank wire' sender: every option is a real bank or app", () => {
     expect(getAllSenders().map((s) => s.id)).not.toContain("direct");
     expect(() => computeSenderAddOn("direct", 1000)).toThrow();
