@@ -5,12 +5,24 @@
 import { createHash } from "node:crypto";
 import { SourceFetchError } from "./errors";
 
-export const MAX_BYTES = { pdf: 10 * 1024 * 1024, html: 5 * 1024 * 1024 } as const;
+export const MAX_BYTES = { pdf: 10 * 1024 * 1024, html: 5 * 1024 * 1024, xml: 2 * 1024 * 1024 } as const;
 
 const PDF_MAGIC = "%PDF-";
 const HTML_SNIFF_BYTES = 64 * 1024;
 
-export function checkFileType(bytes: Uint8Array, format: "pdf" | "html", contentType: string | null): void {
+export type FileFormat = keyof typeof MAX_BYTES;
+
+export function checkFileType(bytes: Uint8Array, format: FileFormat, contentType: string | null): void {
+  if (format === "xml") {
+    if (!contentType || !/^(text|application)\/xml/i.test(contentType.trim())) {
+      throw new SourceFetchError("wrong_file_type", `expected XML, got ${contentType ?? "no content type"}`);
+    }
+    const head = new TextDecoder().decode(bytes.subarray(0, 1024)).trimStart();
+    if (!head.startsWith("<?xml") && !head.startsWith("<gesmes:Envelope")) {
+      throw new SourceFetchError("wrong_file_type", "expected an XML document");
+    }
+    return;
+  }
   if (format === "pdf") {
     // Banks mislabel PDFs (octet-stream etc.), so only the bytes count.
     const head = new TextDecoder("latin1").decode(bytes.subarray(0, PDF_MAGIC.length));

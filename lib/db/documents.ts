@@ -9,7 +9,7 @@ import zlib from "zlib";
 import { sha256Hex } from "../fetch/verify";
 import type { Db } from "./connection";
 
-export type DocumentFormat = "pdf" | "html";
+export type DocumentFormat = "pdf" | "html" | "xml";
 
 export interface DocumentMeta {
   sha256: string;

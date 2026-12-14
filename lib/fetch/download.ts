@@ -9,12 +9,13 @@ import type { RobotsCache } from "./robots";
 import { secureFetch } from "./secureFetch";
 import type { SecureFetchResult } from "./secureFetch";
 import { MAX_BYTES, checkFileType, hasPdfSignature, sha256Hex } from "./verify";
+import type { FileFormat } from "./verify";
 
 const DEFAULT_TIMEOUT_MS = 8000;
 
 export interface DownloadSpec {
   url: string;
-  format: "pdf" | "html";
+  format: FileFormat;
   allowedHosts: readonly string[];
   fetchTimeoutMs?: number;
 }
