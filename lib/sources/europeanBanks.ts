@@ -1,17 +1,12 @@
-// "Sending from" options: the bank or app a customer in Europe sends from.
-//
-// - EUROPEAN_BANK_SENDERS ("published"): real euro-area banks, with the fee
-//   each publishes in its own price list (Preis- und Leistungsverzeichnis,
-//   tarievenmededeling, brochure tarifaire) for an online transfer in EUR to a
-//   bank outside the EEA/SEPA zone (India), with SHA/SHARE fee split. The EUR
-//   arrives in India and the Indian bank converts it at its own card rate, so
-//   no sender-side FX markup is added. Under SHA, correspondent/intermediary
-//   banks may still deduct their own charges from the amount in transit; no
-//   bank publishes those in advance. These are static price-list figures:
-//   re-check them when `source.asOf` gets old.
-// - SAMPLE_SENDERS ("sample"): illustrative placeholders ported from the
-//   design mockup (Design/Landing v2-html/). Not sourced from the provider —
-//   must stay visibly marked as such wherever rendered.
+// "Sending from" options that are real euro-area banks ("published"), with
+// the fee each publishes in its own price list (Preis- und
+// Leistungsverzeichnis, tarievenmededeling, brochure tarifaire) for an online
+// transfer in EUR to a bank outside the EEA/SEPA zone (India), with SHA/SHARE
+// fee split. The EUR arrives in India and the Indian bank converts it at its
+// own card rate, so no sender-side FX markup is added. Under SHA,
+// correspondent/intermediary banks may still deduct their own charges from
+// the amount in transit; no bank publishes those in advance. These are static
+// price-list figures: re-check them when `source.asOf` gets old.
 
 export interface SampleSender {
   id: string;
@@ -27,15 +22,15 @@ export interface SampleSender {
 const permille = (amount: number, perMille: number) => (amount * perMille) / 1000;
 const clamp = (x: number, min: number, max: number) => Math.min(Math.max(x, min), max);
 
-interface SenderFeeFn {
+export interface SenderFeeFn {
   (amountFromCurrency: number): number;
 }
 
-interface EuropeanBank extends SampleSender {
+export interface EuropeanBank extends SampleSender {
   fee: SenderFeeFn;
 }
 
-const EUROPEAN_BANKS: EuropeanBank[] = [
+export const EUROPEAN_BANKS: EuropeanBank[] = [
   {
     // §2.2 Überweisungsausgänge in Drittstaaten, Entgeltteilung (SHARE),
     // beleglos: 1,5 ‰, mind. 10,00 EUR, zzgl. Porto/SWIFT 1,55 EUR. Applies
@@ -164,36 +159,3 @@ export const EUROPEAN_BANK_SENDERS: SampleSender[] = EUROPEAN_BANKS.map(({ id, n
   tag,
   source,
 }));
-
-// The pre-selected sender: the first real bank in the list.
-export const DEFAULT_SENDER: SampleSender = EUROPEAN_BANK_SENDERS[0];
-
-export const SAMPLE_SENDERS: SampleSender[] = [
-  { id: "wise", name: "Wise", kind: "App", tag: "sample" },
-  { id: "revolut", name: "Revolut", kind: "App", tag: "sample" },
-];
-
-// bps applied on top of the receiving bank's own spread.
-const FEE_FNS: Record<string, { fee: SenderFeeFn; bps: number }> = {
-  wise: { fee: (a) => a * 0.0045, bps: 0 },
-  revolut: { fee: () => 0, bps: 20 },
-  ...Object.fromEntries(EUROPEAN_BANKS.map((b) => [b.id, { fee: b.fee, bps: 0 }])),
-};
-
-export function getAllSenders(): SampleSender[] {
-  return [...EUROPEAN_BANK_SENDERS, ...SAMPLE_SENDERS];
-}
-
-export interface SenderAddOn {
-  feeFromCurrency: number;
-  markupBps: number;
-}
-
-export function computeSenderAddOn(senderId: string, amountFromCurrency: number): SenderAddOn {
-  const entry = FEE_FNS[senderId];
-  if (!entry) {
-    throw new Error(`unknown sender id: ${senderId}`);
-  }
-
-  return { feeFromCurrency: entry.fee(amountFromCurrency), markupBps: entry.bps };
-}

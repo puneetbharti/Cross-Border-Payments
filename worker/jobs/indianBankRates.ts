@@ -4,7 +4,7 @@
 import { acceptHeld, holdReading, supersedeHeld, unresolvedHeld } from "../../lib/db/heldReadings";
 import { getDocument, readDocumentBytes } from "../../lib/db/documents";
 import { documentHasReading, hasBankRate, insertBankRate, latestBankRate, latestBenchmark, publishedKey } from "../../lib/db/rates";
-import { readRateDocument, type RateSource } from "../../lib/pdfRateWorker";
+import { readRateDocument, type RateSource } from "../../lib/sources/indianBanks";
 import { downloadAndStore, jobResultForError, type Job } from "../jobContext";
 import { AGREE_WITHIN, checkReading } from "../sanity";
 

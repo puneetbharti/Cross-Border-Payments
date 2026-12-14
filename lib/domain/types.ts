@@ -1,23 +1,3 @@
-import type { CacheStore } from "./cacheStore";
-
-export interface BenchmarkCacheEntry {
-  rate: number;
-  asOf: string;
-  fetchedAtMs: number;
-}
-
-export type BenchmarkCache = CacheStore<BenchmarkCacheEntry>;
-
-export interface BenchmarkRateResult {
-  rate: number;
-  asOf: string;
-  stale: boolean;
-}
-
-export interface FetchLike {
-  (url: string): Promise<{ ok: boolean; json: () => Promise<any> }>;
-}
-
 export type FeeModel = "flat" | "percentage" | "tiered" | "flat_plus_percentage";
 
 export interface AmountTier {

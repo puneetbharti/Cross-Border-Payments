@@ -11,7 +11,8 @@ export type Db = Database.Database;
 export const SCHEMA_VERSION = 1;
 
 export function dataDir(env: Record<string, string | undefined> = process.env): string {
-  return path.resolve(env.DATA_DIR || "data");
+  // A runtime setting, not a source path: keep bundlers from tracing it.
+  return path.resolve(/*turbopackIgnore: true*/ env.DATA_DIR || "data");
 }
 
 export function ratesDbPath(dir: string = dataDir()): string {

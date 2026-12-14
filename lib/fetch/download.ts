@@ -2,7 +2,7 @@
 // honoured, fetched through secureFetch, and the file checked and
 // fingerprinted. Every failure is a SourceFetchError.
 
-import type { FetchFn } from "../httpUtil";
+import type { FetchFn } from "./secureFetch";
 import { SourceFetchError } from "./errors";
 import { checkRobots } from "./robots";
 import type { RobotsCache } from "./robots";

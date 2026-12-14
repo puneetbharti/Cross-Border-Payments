@@ -1,8 +1,8 @@
 // Combines a receiving bank's own (real, bank-sourced) cost with an optional
-// sender-side add-on (lib/sampleSenderModel.ts) so the UI can rank "sender +
+// sender-side add-on (lib/sources/sampleSenders.ts) so the UI can rank "sender +
 // receiver" routes the way the ported landing design expects. When the
 // add-on is zero, this reduces exactly to the
-// receiver's own numbers from lib/costEngine.ts — nothing invented is added.
+// receiver's own numbers from lib/domain/costEngine.ts — nothing invented is added.
 
 export interface ReceiverCost {
   effectiveRate: number;

@@ -1,5 +1,5 @@
+import { readQuote as fetchBankQuote } from "../helpers/readQuote";
 import {
-  fetchBankQuote,
   htmlToText,
   ICICI_SOURCE,
   INDUSIND_SOURCE,
@@ -8,10 +8,10 @@ import {
   PNB_SOURCE,
   CANARA_SOURCE,
   BANK_SOURCES,
-} from "../lib/pdfRateWorker";
-import type { RateSource } from "../lib/pdfRateWorker";
-import { SourceFetchError } from "../lib/fetch/errors";
-import { computeQuoteCost } from "../lib/costEngine";
+} from "../../lib/sources/indianBanks";
+import type { RateSource } from "../../lib/sources/indianBanks";
+import { SourceFetchError } from "../../lib/fetch/errors";
+import { computeQuoteCost } from "../../lib/domain/costEngine";
 
 // Fixtures mirror the structure of each bank's live rate page/PDF as fetched
 // on 2026-12-13 (sheets dated 11 Dec 2026), abbreviated to the rows needed.

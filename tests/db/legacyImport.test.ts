@@ -5,7 +5,6 @@ import path from "path";
 import { openWriter, type Db } from "../../lib/db/connection";
 import { importLegacyHistory } from "../../lib/db/legacyImport";
 import { latestBankRate, upsertBenchmark } from "../../lib/db/rates";
-import { recordBankRate } from "../../lib/rateHistory";
 
 let tmp: string;
 let legacyFile: string;
@@ -13,9 +12,14 @@ let db: Db;
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-"));
   legacyFile = path.join(tmp, "cache.sqlite");
+  // The old store's schema and keys (lib/rateHistory.ts, removed in plan 4).
   const old = new Database(legacyFile);
-  recordBankRate(old, { bankId: "hdfc", rate: 98.0, publishedAt: "2026-12-11T09:00:00+05:30", fetchedAt: "2026-12-11T04:00:00.000Z" });
-  recordBankRate(old, { bankId: "icici", rate: 98.2, publishedAt: null, fetchedAt: "2026-12-13T05:00:00.000Z" });
+  old.exec(`CREATE TABLE bank_rate_history (
+    bank_id TEXT NOT NULL, observed_key TEXT NOT NULL, day TEXT NOT NULL, observed_ms INTEGER NOT NULL,
+    rate REAL NOT NULL, published_at TEXT, fetched_at TEXT NOT NULL, PRIMARY KEY (bank_id, observed_key))`);
+  const add = old.prepare("INSERT INTO bank_rate_history VALUES (?, ?, ?, ?, ?, ?, ?)");
+  add.run("hdfc", "2026-12-11T09:00:00+05:30", "2026-12-11", Date.parse("2026-12-11T09:00:00+05:30"), 98.0, "2026-12-11T09:00:00+05:30", "2026-12-11T04:00:00.000Z");
+  add.run("icici", "fetched:2026-12-13T05", "2026-12-13", Date.parse("2026-12-13T05:00:00.000Z"), 98.2, null, "2026-12-13T05:00:00.000Z");
   old.close();
   db = openWriter(":memory:");
 });

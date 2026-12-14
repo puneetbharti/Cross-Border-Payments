@@ -13,7 +13,7 @@ import { benchmarkCount } from "../lib/db/rates";
 import { extractPdfText } from "../lib/fetch/extractText";
 import { createRobotsCache } from "../lib/fetch/robots";
 import { buildUserAgent } from "../lib/fetch/secureFetch";
-import { BANK_SOURCES } from "../lib/pdfRateWorker";
+import { BANK_SOURCES } from "../lib/sources/indianBanks";
 import { ECB_DAILY, ECB_HIST_90D } from "../lib/sources/benchmark";
 import type { Job, JobContext } from "./jobContext";
 import { ecbJob } from "./jobs/ecbBenchmark";

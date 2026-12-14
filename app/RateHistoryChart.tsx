@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { dateRange, niceTicks, valueAt } from "@/lib/historyChart";
-import type { Point } from "@/lib/historyChart";
+import { dateRange, niceTicks, valueAt } from "@/lib/domain/historyChart";
+import type { Point } from "@/lib/domain/historyChart";
 
 interface HistoryResponse {
   days: number;
