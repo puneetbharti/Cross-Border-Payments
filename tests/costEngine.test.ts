@@ -14,6 +14,7 @@ const baseQuote: Quote = {
   quoted_rate: 90,
   eligibility: null,
   provenance: "manual_entry",
+  published_at: null,
   fetched_at: "2026-10-25T00:00:00Z",
 };
 

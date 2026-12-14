@@ -1,4 +1,4 @@
-import { computeCombinedRoute } from "../lib/routeRanking";
+import { computeCombinedRoute, sortPairingGrid } from "../lib/routeRanking";
 
 describe("computeCombinedRoute", () => {
   const benchmarkRate = 90;
@@ -6,7 +6,7 @@ describe("computeCombinedRoute", () => {
   // fx_spread_bps=100 (1%), so effective_rate = 90 * 0.99 = 89.1.
   const receiver = { effectiveRate: 89.1, feeFromCurrency: 7 };
 
-  it("adds nothing on top of the receiver's own numbers for the direct sender (zero add-on)", () => {
+  it("adds nothing on top of the receiver's own numbers when the sender add-on is zero", () => {
     const result = computeCombinedRoute(1000, benchmarkRate, receiver, { feeFromCurrency: 0, markupBps: 0 });
     expect(result.feeFromCurrency).toBeCloseTo(7, 5);
     expect(result.effectiveRate).toBeCloseTo(89.1, 5);
@@ -26,5 +26,41 @@ describe("computeCombinedRoute", () => {
     // combined fraction-off = 1% + 0.2% = 1.2% -> effective rate = 90 * 0.988 = 88.92
     expect(result.effectiveRate).toBeCloseTo(88.92, 5);
     expect(result.amountReceived).toBeCloseTo(993 * 88.92, 5);
+  });
+
+  it("breaks the cost down into sender fee, receiver fee and rate markup", () => {
+    // sender fee 16.55 (e.g. Deutsche Bank), receiver fee 7, receiver spread 1%
+    const result = computeCombinedRoute(1000, benchmarkRate, receiver, { feeFromCurrency: 16.55, markupBps: 0 });
+    expect(result.senderFeeFromCurrency).toBeCloseTo(16.55, 6);
+    expect(result.receiverFeeFromCurrency).toBeCloseTo(7, 6);
+    expect(result.feeFromCurrency).toBeCloseTo(23.55, 6);
+    // what arrives at the receiving bank, before conversion
+    expect(result.netSendFromCurrency).toBeCloseTo(976.45, 6);
+    // the rate markup is charged on the converted amount: 976.45 * (90 - 89.1)
+    expect(result.rateMarkupToCurrency).toBeCloseTo(976.45 * 0.9, 6);
+    // the parts add up: benchmark value of the full amount minus every cost
+    const feesInInr = result.feeFromCurrency * benchmarkRate;
+    expect(1000 * benchmarkRate - feesInInr - result.rateMarkupToCurrency).toBeCloseTo(result.amountReceived, 6);
+  });
+});
+
+describe("sortPairingGrid", () => {
+  const amounts: Record<string, number> = {
+    "a:x": 100, "a:y": 90,
+    "b:x": 120, "b:y": 110, // b is the best sender
+    "c:x": 100, "c:y": 90, // c ties with a
+  };
+  const get = (s: string, r: string) => amounts[`${s}:${r}`];
+
+  it("orders senders by the most that arrives through them, best first", () => {
+    expect(sortPairingGrid(["a", "b", "c"], ["y", "x"], get).senders).toEqual(["b", "a", "c"]);
+  });
+
+  it("keeps the given order for ties", () => {
+    expect(sortPairingGrid(["c", "b", "a"], ["x", "y"], get).senders).toEqual(["b", "c", "a"]);
+  });
+
+  it("orders receivers by what arrives from the best sender, best first", () => {
+    expect(sortPairingGrid(["a", "b", "c"], ["y", "x"], get).receivers).toEqual(["x", "y"]);
   });
 });

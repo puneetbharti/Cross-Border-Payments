@@ -78,6 +78,53 @@ describe("fetchBankQuote", () => {
   });
 });
 
+// The bank's own "rates as of" stamp, printed on the PDF — distinct from
+// fetched_at (when we downloaded it). Both banks publish in IST; a PDF can be
+// days old when downloaded (weekends, holidays, or a source that stopped
+// updating), so this is what tells a user how current a rate really is.
+describe("published_at (the date printed on the bank's PDF)", () => {
+  it("parses HDFC's slash-separated date and 12-hour time as IST", async () => {
+    const quote = await fetchBankQuote(HDFC_SOURCE, BENCHMARK_RATE, stubDeps(HDFC_FIXTURE_TEXT));
+    expect(quote.published_at).toBe("2026-10-16T12:22:26+05:30");
+  });
+
+  it("parses HDFC's dash-separated variant (format seen on the live PDF, Dec 2026)", async () => {
+    const text = HDFC_FIXTURE_TEXT.replace("DATE: 16/10/2026 TIME: 12:22:26 PM", "DATE: 11-12-2026 TIME: 02:45:53 PM");
+    const quote = await fetchBankQuote(HDFC_SOURCE, BENCHMARK_RATE, stubDeps(text));
+    expect(quote.published_at).toBe("2026-12-11T14:45:53+05:30");
+  });
+
+  it("parses SBI's separate Date and Time lines, without seconds", async () => {
+    const quote = await fetchBankQuote(SBI_SOURCE, BENCHMARK_RATE, stubDeps(SBI_FIXTURE_TEXT));
+    expect(quote.published_at).toBe("2026-10-17T09:37:00+05:30");
+  });
+
+  it("converts 12 AM to hour 00", async () => {
+    const text = SBI_FIXTURE_TEXT.replace("Time 9:37 AM", "Time 12:05 AM");
+    const quote = await fetchBankQuote(SBI_SOURCE, BENCHMARK_RATE, stubDeps(text));
+    expect(quote.published_at).toBe("2026-10-17T00:05:00+05:30");
+  });
+
+  it("falls back to the date alone when no time is printed", async () => {
+    const text = SBI_FIXTURE_TEXT.replace("Time 9:37 AM", "");
+    const quote = await fetchBankQuote(SBI_SOURCE, BENCHMARK_RATE, stubDeps(text));
+    expect(quote.published_at).toBe("2026-10-17");
+  });
+
+  it("is null, not a thrown error, when the PDF has no date — the rate itself is still valid", async () => {
+    const text = "Euro EUR 103.65 111.86 103.79 109.55 104.38 108.96 104.06 109.28 109.55";
+    const quote = await fetchBankQuote(HDFC_SOURCE, BENCHMARK_RATE, stubDeps(text));
+    expect(quote.quoted_rate).toBe(104.38);
+    expect(quote.published_at).toBeNull();
+  });
+
+  it("is null for an impossible calendar date rather than a rolled-over one", async () => {
+    const text = HDFC_FIXTURE_TEXT.replace("16/10/2026", "31/02/2026");
+    const quote = await fetchBankQuote(HDFC_SOURCE, BENCHMARK_RATE, stubDeps(text));
+    expect(quote.published_at).toBeNull();
+  });
+});
+
 describe("fetchBankQuote integrated with Task 2's computeQuoteCost", () => {
   it("SBI's real stated minimum correctly excludes the standard €1000 comparison amount", async () => {
     const quote = await fetchBankQuote(SBI_SOURCE, BENCHMARK_RATE, stubDeps(SBI_FIXTURE_TEXT));

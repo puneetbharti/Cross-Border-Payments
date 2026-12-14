@@ -31,6 +31,7 @@ describe("createSqliteCacheStore", () => {
         quoted_rate: 104.38,
         eligibility: null,
         provenance: "official_document",
+        published_at: "2026-10-16T12:22:26+05:30",
         fetched_at: "2026-10-25T12:00:00.000Z",
       },
     };
