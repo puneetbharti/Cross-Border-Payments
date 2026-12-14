@@ -11,7 +11,9 @@
     "test:watch": "jest --watch",
     "build:worker": "node scripts/build-worker.mjs",
     "worker": "npm run build:worker && node dist/worker.mjs",
-    "release-reading": "npm run build:worker && node dist/release-reading.mjs"
+    "release-reading": "npm run build:worker && node dist/release-reading.mjs",
+    "test:e2e": "next build && playwright test",
+    "test:e2e:remote": "playwright test"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
@@ -21,6 +23,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^24",

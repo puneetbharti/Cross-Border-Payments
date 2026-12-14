@@ -13,6 +13,8 @@ const config = {
   // lib/ logic) — jsdom would add overhead with no benefit. Switch to
   // "jsdom" once a component test is actually written.
   testEnvironment: "node",
+  // Playwright end-to-end tests run with `npm run test:e2e`, not Jest.
+  testPathIgnorePatterns: ["/node_modules/", "/e2e/"],
 };
 
 module.exports = createJestConfig(config);

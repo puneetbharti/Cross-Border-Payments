@@ -13,3 +13,6 @@ docs
 tests
 jest.config.js
 dist
+e2e
+playwright.config.ts
+.github
