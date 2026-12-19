@@ -1,8 +1,8 @@
-// Combines a receiving bank's own (real, bank-sourced) cost with an optional
-// sender-side add-on (lib/sources/sampleSenders.ts) so the UI can rank "sender +
-// receiver" routes the way the ported landing design expects. When the
-// add-on is zero, this reduces exactly to the
-// receiver's own numbers from lib/domain/costEngine.ts — nothing invented is added.
+// Combines a receiving bank's own (real, bank-sourced) cost with the sender
+// side (lib/sources/sampleSenders.ts) so the UI can rank "sender + receiver"
+// routes. For a EUR bank wire with a zero add-on this reduces exactly to the
+// receiver's own numbers from lib/domain/costEngine.ts. For a sender that
+// converts to INR itself, the receiver's rate and fee drop out.
 
 export interface ReceiverCost {
   effectiveRate: number;
@@ -12,14 +12,22 @@ export interface ReceiverCost {
 export interface SenderAddOnInput {
   feeFromCurrency: number;
   markupBps: number;
+  // The sender converts to INR itself and pays out rupees (Wise, Revolut):
+  // the receiving bank's rate and inward fee don't apply.
+  convertsToInr: boolean;
+  // Estimated deduction by intermediary banks on a EUR wire.
+  intermediaryFeeFromCurrency: number;
 }
 
 export interface CombinedRoute {
-  // Total of both banks' fees, in the sending currency.
+  // Every fee in the sending currency: sender, intermediaries, receiver.
   feeFromCurrency: number;
   senderFeeFromCurrency: number;
+  intermediaryFeeFromCurrency: number;
   receiverFeeFromCurrency: number;
-  // What reaches the receiving bank to be converted: amount minus both fees.
+  // Whether the sender, not the receiving bank, converts to INR.
+  senderConverts: boolean;
+  // What gets converted: amount minus every fee.
   netSendFromCurrency: number;
   effectiveRate: number;
   // Lost to the rate being below the benchmark, on the converted amount.
@@ -33,18 +41,24 @@ export function computeCombinedRoute(
   receiver: ReceiverCost,
   senderAddOn: SenderAddOnInput
 ): CombinedRoute {
-  const receiverFractionOff = 1 - receiver.effectiveRate / benchmarkRate;
+  const senderConverts = senderAddOn.convertsToInr;
+  // When the sender converts, the receiving bank only receives rupees.
+  const receiverFractionOff = senderConverts ? 0 : 1 - receiver.effectiveRate / benchmarkRate;
   const combinedFractionOff = receiverFractionOff + senderAddOn.markupBps / 10000;
   const effectiveRate = benchmarkRate * (1 - combinedFractionOff);
 
-  const feeFromCurrency = receiver.feeFromCurrency + senderAddOn.feeFromCurrency;
+  const receiverFeeFromCurrency = senderConverts ? 0 : receiver.feeFromCurrency;
+  const intermediaryFeeFromCurrency = senderConverts ? 0 : senderAddOn.intermediaryFeeFromCurrency;
+  const feeFromCurrency = senderAddOn.feeFromCurrency + intermediaryFeeFromCurrency + receiverFeeFromCurrency;
   const netSend = amountFromCurrency - feeFromCurrency;
   const amountReceived = netSend * effectiveRate;
 
   return {
     feeFromCurrency,
     senderFeeFromCurrency: senderAddOn.feeFromCurrency,
-    receiverFeeFromCurrency: receiver.feeFromCurrency,
+    intermediaryFeeFromCurrency,
+    receiverFeeFromCurrency,
+    senderConverts,
     netSendFromCurrency: netSend,
     effectiveRate,
     rateMarkupToCurrency: netSend * (benchmarkRate - effectiveRate),

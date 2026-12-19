@@ -151,6 +151,19 @@ export const EUROPEAN_BANKS: EuropeanBank[] = [
   },
 ];
 
+// What intermediary (correspondent) banks are expected to deduct from a EUR
+// wire to India with shared charges (SHA). No bank publishes this in advance,
+// and it varies by route; KBC is the one bank in our list that prices it:
+// "Correspondentkosten" for India, €18.15, charged up front when the sender
+// chooses to pay all charges (OUR). We use that as the estimate.
+export const INTERMEDIARY_FEE_ESTIMATE = {
+  feeFromCurrency: 18.15,
+  source: {
+    url: "https://multimediafiles.kbcgroup.eu/ng/PUBLISHED/KBC/PDF/TARIEVEN/kbc-tarieven-belangrijkste-bankverrichtingen.pdf",
+    asOf: "2026-08-01",
+  },
+};
+
 export const EUROPEAN_BANK_SENDERS: SampleSender[] = EUROPEAN_BANKS.map(({ id, name, kind, country, tag, source }) => ({
   id,
   name,

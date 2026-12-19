@@ -24,11 +24,18 @@ test.describe("seeded data @local", () => {
     await expect(legend).toHaveText(["HDFC", "SBI", "ICICI", "Indian Overseas Bank", "PNB", "Canara Bank"]);
   });
 
-  test("€1,000 from KBC (no fee) arrives as 1,000 × each bank's rate", async ({ page }) => {
+  test("€1,000 from KBC (no fee) arrives as (1,000 − €18.15 intermediaries) × each bank's rate", async ({ page }) => {
     await page.getByRole("button", { name: /Sending from/ }).click();
     await page.getByLabel("More sending options").selectOption("kbc");
     const onScreen = await amountsOnScreen(page);
-    for (const [id, rate] of Object.entries(BANK_RATES)) expect(onScreen[id], NAMES[id]).toBe(inr0(1000 * rate));
+    for (const [id, rate] of Object.entries(BANK_RATES)) expect(onScreen[id], NAMES[id]).toBe(inr0((1000 - 18.15) * rate));
+  });
+
+  test("€1,000 through Wise arrives as (1,000 − €6.19) × the reference rate, whichever the bank", async ({ page }) => {
+    await page.getByRole("button", { name: /Sending from/ }).click();
+    await page.getByLabel("More sending options").selectOption("wise");
+    const onScreen = await amountsOnScreen(page);
+    for (const id of Object.keys(BANK_RATES)) expect(onScreen[id], NAMES[id]).toBe(inr0((1000 - 6.19) * ECB_RATE));
   });
 
   test("explains why SBI, Bank of Baroda and IndusInd are not shown", async ({ page }) => {
