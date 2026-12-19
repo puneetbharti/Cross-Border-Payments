@@ -16,6 +16,10 @@ const eslintConfig = defineConfig([
     // bundled worker output of `npm run build:worker`.
     "Design/**",
     "dist/**",
+    // Playwright output (test data, results, HTML report).
+    "e2e/.data/**",
+    "e2e/.results/**",
+    "e2e/.report/**",
   ]),
 ]);
 

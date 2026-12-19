@@ -17,9 +17,11 @@ test.describe("seeded data @local", () => {
     );
   });
 
-  test("shows the stored ECB rate with no 'overdue' note", async ({ page }) => {
-    await expect(page.getByText(/1 EUR = ₹/)).toContainText(`₹${ECB_RATE.toFixed(4)}`);
-    await expect(page.locator("#calc")).not.toContainText("not yet received");
+  test("the chart legend lists only banks (SBI's 10-day-old rate is history too)", async ({ page }) => {
+    await page.locator("#history").scrollIntoViewIfNeeded();
+    await expect(page.getByRole("img", { name: /Rupees per euro over the last/ })).toBeVisible();
+    const legend = page.locator("#history button[aria-pressed]").filter({ hasNotText: /^Last \d+ days$/ });
+    await expect(legend).toHaveText(["HDFC", "SBI", "ICICI", "Indian Overseas Bank", "PNB", "Canara Bank"]);
   });
 
   test("€1,000 from KBC (no fee) arrives as 1,000 × each bank's rate", async ({ page }) => {

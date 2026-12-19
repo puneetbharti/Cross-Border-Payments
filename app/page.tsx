@@ -144,11 +144,6 @@ function formatPublishedAt(publishedAt: string | null): string {
   return `Rates dated ${date}, ${time} IST`;
 }
 
-// An ECB reference-rate date ("2026-12-11") as "11 Dec 2026".
-function formatEcbDate(date: string): string {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
-
 // When the worker downloaded the bank's document, in the viewer's own time zone.
 function formatFetchedAt(fetchedAt: string): string {
   const when = new Date(fetchedAt);
@@ -236,8 +231,6 @@ export default function Page() {
   const worstRoute = validRoutes[validRoutes.length - 1] ?? null;
   const span = bestRoute && worstRoute ? bestRoute.amountReceived - worstRoute.amountReceived : 0;
 
-  const benchmarkRate = data?.benchmark.rate ?? null;
-  const benchmarkAmount = benchmarkRate !== null ? amount * benchmarkRate : null;
 
   const sender = senders.find((s) => s.id === senderId) ?? DEFAULT_SENDER;
   const onlySender3 = senders.slice(0, 3);
@@ -522,57 +515,11 @@ export default function Page() {
                         ? "Best route for this amount."
                         : `The best route gives ${inr0(bestRoute.amountReceived - pick.amountReceived)} more.`}
                     </div>
-                    <CostBreakdown amount={amount} sender={sender} route={pick} benchmarkRate={benchmarkRate} />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 26px", marginTop: 14 }}>
-                      {benchmarkAmount !== null && (
-                        <div>
-                          <div style={{ fontSize: 13, color: "#4A5660" }}>Total cost vs the interbank rate</div>
-                          <div style={{ fontWeight: 700, fontSize: 20, fontVariantNumeric: "tabular-nums", color: "#A33A2B" }}>
-                            −{inr0(benchmarkAmount - pick.amountReceived)} (
-                            {(((benchmarkAmount - pick.amountReceived) / benchmarkAmount) * 100).toFixed(2)}%)
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <CostBreakdown amount={amount} sender={sender} route={pick} />
                   </div>
-
-                  {benchmarkRate !== null && (
-                    <div style={{ marginTop: 20, fontSize: 14, color: "#4A5660" }}>
-                      Interbank reference rate today: 1 EUR = ₹{benchmarkRate.toFixed(4)}
-                      {data.benchmark.overdue
-                        ? ` · ECB reference rate for the latest working day not yet received; showing ${formatEcbDate(data.benchmark.asOf)}`
-                        : ""}
-                    </div>
-                  )}
                 </div>
 
                 <div style={{ flex: "1.5 1 440px", minWidth: 0 }}>
-                  {benchmarkAmount !== null && (
-                    <div
-                      style={{
-                        padding: "10px 12px",
-                        border: "2px dashed #8F8A7B",
-                        borderRadius: 8,
-                        marginBottom: 8,
-                        background: "#F4F0E4",
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-                        <span>
-                          <span style={{ fontWeight: 600 }}>Interbank rate</span>{" "}
-                          <span style={{ fontSize: 12, color: "#4A5660" }}>reference, not a quote</span>
-                        </span>
-                        <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{inr0(benchmarkAmount)}</span>
-                      </div>
-                      <div style={{ marginTop: 7, height: 7, background: "#CFC8B5", borderRadius: 4 }}>
-                        <div style={{ height: 7, width: "100%", borderRadius: 4, background: "#5A6670" }} />
-                      </div>
-                      <div style={{ marginTop: 4, fontSize: 12, color: "#4A5660" }}>
-                        The mid-market rate (frankfurter.dev). No sender offers this rate directly.
-                      </div>
-                    </div>
-                  )}
-
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     {validRoutes.map((r, rank) => {
                       const t = span === 0 ? 1 : (r.amountReceived - (worstRoute?.amountReceived ?? 0)) / (span || 1);
@@ -636,11 +583,6 @@ export default function Page() {
                           </span>
                           <span style={{ display: "flex", justifyContent: "space-between", gap: 12, marginTop: 4, fontSize: 12, color: "#4A5660" }}>
                             <span>Direct bank-to-bank</span>
-                            {benchmarkAmount !== null && (
-                              <span>
-                                −{inr0(benchmarkAmount - r.amountReceived)} vs interbank rate
-                              </span>
-                            )}
                           </span>
                           <span style={{ display: "block", marginTop: 2, fontSize: 12, color: "#4A5660" }}>
                             {formatPublishedAt(r.publishedAt)} · {formatFetchedAt(r.fetchedAt)}
@@ -725,7 +667,7 @@ export default function Page() {
             How the rates moved
           </h2>
           <p style={{ margin: "10px 0 24px", color: "#C9C4B6" }}>
-            Rupees per euro: each bank&apos;s TT buying rate for the day, against the ECB interbank reference rate.
+            Rupees per euro: each bank&apos;s own TT buying rate for incoming transfers, by day.
           </p>
           <RateHistoryChart nameOf={providerName} />
         </div>
@@ -738,12 +680,11 @@ export default function Page() {
             How it works
           </h2>
           <p style={{ margin: "10px 0 0", color: "#C9C4B6" }}>
-            Live rates, compared on every visit.
-            {data ? ` Last updated ${new Date(data.benchmark.asOf).toLocaleString()}.` : ""}
+            Each bank&apos;s own published figures, compared on every visit.
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 40, marginTop: 40 }}>
-            <HowStep n={1} title="Live rate" body="Today's mid-market EUR to INR interbank rate, fetched live." />
-            <HowStep n={2} title="Real costs" body="Each bank's own published fees and rate markup, pulled from its daily rate-card PDF." />
+            <HowStep n={1} title="Bank rates" body="Each Indian bank's own rate for incoming transfers, read from its published rate card four times each working day." />
+            <HowStep n={2} title="Real costs" body="The sending bank's published transfer fee and the receiving bank's own fee, from their price lists." />
             <HowStep n={3} title="Best today" body="Routes ranked by what actually arrives." />
           </div>
         </div>
@@ -832,18 +773,14 @@ function CostBreakdown({
   amount,
   sender,
   route,
-  benchmarkRate,
 }: {
   amount: number;
   sender: Sender;
   route: Route;
-  benchmarkRate: number | null;
 }) {
   const senderLabel = `${sender.name}${sender.tag === "sample" ? " (sample)" : ""}`;
   const receiverLabel = providerName(route.providerId);
   const senderFxMarkup = route.netSendFromCurrency * (route.receiverRate - route.effectiveRate);
-  const receiverFxMarkup =
-    benchmarkRate !== null ? route.netSendFromCurrency * (benchmarkRate - route.receiverRate) : null;
   const receiverFeeInr = route.receiverFeeFromCurrency * route.receiverRate;
 
   const label: CSSProperties = { color: "#2B3944" };
@@ -882,8 +819,8 @@ function CostBreakdown({
           </td>
           <td style={value}>
             −{eur2(route.senderFeeFromCurrency)}
-            {benchmarkRate !== null && route.senderFeeFromCurrency > 0 && (
-              <div style={note}>≈ {inr0(route.senderFeeFromCurrency * benchmarkRate)}</div>
+            {route.senderFeeFromCurrency > 0 && (
+              <div style={note}>≈ {inr0(route.senderFeeFromCurrency * route.receiverRate)}</div>
             )}
           </td>
         </tr>
@@ -916,13 +853,10 @@ function CostBreakdown({
         </tr>
         <tr>
           <td style={label}>
-            Exchange-rate markup
-            <div style={note}>
-              its rate ₹{route.receiverRate.toFixed(4)}
-              {benchmarkRate !== null ? ` vs interbank ₹${benchmarkRate.toFixed(4)}` : ""}
-            </div>
+            Exchange rate
+            <div style={note}>its TT buying rate</div>
           </td>
-          <td style={value}>{receiverFxMarkup !== null ? `−${inr0(receiverFxMarkup)}` : ""}</td>
+          <td style={value}>₹{route.receiverRate.toFixed(4)}</td>
         </tr>
 
         <tr style={{ borderTop: "1px solid #A8A18E" }}>
