@@ -41,9 +41,11 @@ test("shows one route per bank with a rate, best first", async ({ page }) => {
   for (const row of rows.slice(1)) expect(row).not.toContain("Best");
 });
 
-test("shows the ECB reference rate the API returns", async ({ page }) => {
-  const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
-  await expect(page.getByText(/1 EUR = ₹/)).toContainText(`₹${api.benchmark.rate.toFixed(4)}`);
+test("shows only banks: no interbank or ECB reference rate on the page", async ({ page }) => {
+  await page.locator("#history").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("img", { name: /Rupees per euro over the last/ })).toBeVisible();
+  const text = await page.locator("body").innerText();
+  expect(text).not.toMatch(/interbank|mid-market|frankfurter|ECB/i);
 });
 
 test("default sender: each bank's amount is (amount − Deutsche Bank fee) × the bank's rate", async ({ page }) => {

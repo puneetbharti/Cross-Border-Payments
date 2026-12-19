@@ -9,7 +9,6 @@ interface HistoryResponse {
   days: number;
   sinceDate: string;
   untilDate: string;
-  benchmark: Point[];
   banks: Record<string, Point[]>;
   collectingSince: string | null;
 }
@@ -27,8 +26,6 @@ const BANK_COLORS: [string, string][] = [
   ["pnb", "#9887ef"],
   ["canara", "#eb6263"],
 ];
-const BENCHMARK_ID = "benchmark";
-const BENCHMARK_COLOR = "#EDE8DC";
 
 const INK = "#EDE8DC";
 const INK_2 = "#C9C4B6";
@@ -43,7 +40,6 @@ interface Series {
   id: string;
   name: string;
   color: string;
-  dashed: boolean;
   points: Point[];
 }
 
@@ -87,19 +83,19 @@ export default function RateHistoryChart({ nameOf }: { nameOf: (bankId: string) 
 
   const series: Series[] = useMemo(() => {
     if (!data) return [];
-    const banks = BANK_COLORS.filter(([id]) => data.banks[id]?.length).map(([id, color]) => ({
+    return BANK_COLORS.filter(([id]) => data.banks[id]?.length).map(([id, color]) => ({
       id,
       name: nameOf(id),
       color,
-      dashed: false,
       points: data.banks[id],
     }));
-    const bench = { id: BENCHMARK_ID, name: "Interbank (ECB)", color: BENCHMARK_COLOR, dashed: true, points: data.benchmark };
-    return [bench, ...banks];
   }, [data, nameOf]);
 
   const visible = series.filter((s) => !hidden.has(s.id) && s.points.length > 0);
-  const dates = data ? dateRange(data.sinceDate, data.untilDate) : [];
+  // Start at the first day any bank has a rate, so a range longer than the
+  // collected history doesn't open with an empty stretch.
+  const firstDay = series.flatMap((s) => s.points.map((p) => p.date)).sort()[0];
+  const dates = data ? dateRange(firstDay && firstDay > data.sinceDate ? firstDay : data.sinceDate, data.untilDate) : [];
 
   const values = visible.flatMap((s) => s.points.map((p) => p.rate));
   const ticks = values.length ? niceTicks(Math.min(...values), Math.max(...values), 5) : [];
@@ -113,7 +109,7 @@ export default function RateHistoryChart({ nameOf }: { nameOf: (bankId: string) 
   const indexOf = new Map(dates.map((d, i) => [d, i]));
 
   const xLabelEvery = Math.max(1, Math.ceil(dates.length / Math.max(2, Math.floor(plotW / 90))));
-  const bankDays = Math.max(0, ...series.filter((s) => s.id !== BENCHMARK_ID).map((s) => s.points.length));
+  const bankDays = Math.max(0, ...series.map((s) => s.points.length));
 
   const onMove = (e: React.PointerEvent<SVGRectElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -171,7 +167,7 @@ export default function RateHistoryChart({ nameOf }: { nameOf: (bankId: string) 
               style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: 0, padding: "2px 0", cursor: "pointer", color: off ? "#6B7780" : INK, font: "inherit" }}
             >
               <svg width="18" height="8" aria-hidden="true">
-                <line x1="1" y1="4" x2="17" y2="4" stroke={off ? "#6B7780" : s.color} strokeWidth="2" strokeLinecap="round" strokeDasharray={s.dashed ? "4 3" : undefined} />
+                <line x1="1" y1="4" x2="17" y2="4" stroke={off ? "#6B7780" : s.color} strokeWidth="2" strokeLinecap="round" />
               </svg>
               <span style={{ textDecoration: off ? "line-through" : "none" }}>{s.name}</span>
             </button>
@@ -209,7 +205,7 @@ export default function RateHistoryChart({ nameOf }: { nameOf: (bankId: string) 
               return (
                 <g key={s.id}>
                   {pts.length > 1 && (
-                    <path d={path} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dashed ? "5 4" : undefined} />
+                    <path d={path} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
                   )}
                   {/* single points (a bank's first day) still need to be seen; ring separates overlaps */}
                   {last && <circle cx={xOf(indexOf.get(last.date)!)} cy={yOf(last.rate)} r="4" fill={s.color} stroke="#0A1218" strokeWidth="2" />}
@@ -267,9 +263,9 @@ export default function RateHistoryChart({ nameOf }: { nameOf: (bankId: string) 
 
       {data && bankDays < 2 && (
         <p style={{ marginTop: 12, fontSize: 13, color: INK_2 }}>
-          Bank rates are saved every hour
+          Bank rates are collected four times each India working day
           {data.collectingSince ? ` since ${new Date(data.collectingSince).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}
-          ; their lines fill in day by day. The interbank line is filled in from past ECB reference rates.
+          ; their lines fill in day by day.
         </p>
       )}
 
