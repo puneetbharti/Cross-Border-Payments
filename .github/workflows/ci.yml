@@ -87,11 +87,11 @@ jobs:
           context: .
           load: true
           push: false
-          tags: cross-border-payments:ci
+          tags: remitrank:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Start the website from the image (empty data folder)
-        run: docker run -d --name web -p 3000:3000 cross-border-payments:ci
+        run: docker run -d --name web -p 3000:3000 remitrank:ci
       - name: Check it serves and says "collecting"
         run: |
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:3000/ && break; sleep 2; done
@@ -103,7 +103,7 @@ jobs:
           test "$(curl -fsS http://localhost:3000/api/status)" = '{"heartbeat":null,"sources":[]}'
       - name: Check the worker's files are in the image
         # The worker is not started: it would download from the banks.
-        run: docker run --rm cross-border-payments:ci node -e "for (const f of ['dist/worker.mjs','dist/healthcheck.mjs','dist/release-reading.mjs']) require('fs').accessSync(f)"
+        run: docker run --rm remitrank:ci node -e "for (const f of ['dist/worker.mjs','dist/healthcheck.mjs','dist/release-reading.mjs']) require('fs').accessSync(f)"
       - name: Website logs
         if: always()
         run: docker logs web || true

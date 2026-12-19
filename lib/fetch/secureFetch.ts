@@ -7,7 +7,7 @@ import { SourceFetchError } from "./errors";
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
-export const USER_AGENT_PRODUCT = "EurInrRateCollector";
+export const USER_AGENT_PRODUCT = "RemitRankBot";
 const COLLECTOR_VERSION = "0.1.0";
 const MAX_REDIRECTS = 5;
 

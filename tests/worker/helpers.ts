@@ -32,7 +32,7 @@ export function makeContext(fetchFn: JobContext["fetchFn"], over: Partial<JobCon
   const ctx: JobContext = {
     db,
     dataDir,
-    userAgent: "EurInrRateCollector/0.1.0",
+    userAgent: "RemitRankBot/0.1.0",
     robots: createRobotsCache(),
     nowMs: () => now,
     fetchFn,

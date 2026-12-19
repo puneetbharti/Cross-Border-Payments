@@ -1,6 +1,6 @@
 import { checkRobots, createRobotsCache, isPathAllowed, parseRobots } from "../../lib/fetch/robots";
 
-const TOKEN = "EurInrRateCollector";
+const TOKEN = "RemitRankBot";
 
 describe("parseRobots / isPathAllowed", () => {
   it("KBC's Disallow: / blocks every path", () => {
@@ -26,7 +26,7 @@ describe("parseRobots / isPathAllowed", () => {
   });
 
   it("a group naming our product token overrides *", () => {
-    const r = parseRobots("User-agent: *\nDisallow: /\n\nUser-agent: eurinrratecollector\nAllow: /", TOKEN);
+    const r = parseRobots("User-agent: *\nDisallow: /\n\nUser-agent: remitrankbot\nAllow: /", TOKEN);
     expect(isPathAllowed(r, "/anything")).toBe(true);
   });
 

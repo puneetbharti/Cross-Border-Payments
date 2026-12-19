@@ -275,7 +275,7 @@ export default function Page() {
             }}
           >
             <span style={{ fontFamily: "var(--font-serif)", fontSize: 24, fontWeight: 500, color: "#FFFFFF" }}>
-              [Brand name]
+              RemitRank
             </span>
             <span style={{ display: "flex", flexWrap: "wrap", gap: "8px 28px", fontSize: 15 }}>
               <a href="#compare">Compare all</a>
@@ -754,7 +754,7 @@ export default function Page() {
         <div style={{ maxWidth: 1160, margin: "0 auto", padding: "0 32px", boxSizing: "border-box" }}>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 40 }}>
             <div style={{ flex: "1.4 1 260px" }}>
-              <div style={{ fontFamily: "var(--font-serif)", fontSize: 24, fontWeight: 500, color: "#EDE8DC" }}>[Brand name]</div>
+              <div style={{ fontFamily: "var(--font-serif)", fontSize: 24, fontWeight: 500, color: "#EDE8DC" }}>RemitRank</div>
               <p style={{ margin: "10px 0 0", maxWidth: "30ch", color: "#8FA0AA", fontSize: 15 }}>
                 Compare what actually arrives when you send euros to India.
               </p>
@@ -797,7 +797,7 @@ export default function Page() {
               color: "#8FA0AA",
             }}
           >
-            <span>&copy; [Year] [Brand name]</span>
+            <span>&copy; 2026 RemitRank</span>
             <span>For comparison only. Not financial advice.</span>
           </div>
         </div>

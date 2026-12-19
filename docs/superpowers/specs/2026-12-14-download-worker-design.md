@@ -176,7 +176,7 @@ Every download goes through these steps; failing any step rejects the file, reco
    - **Link discovery:** some price lists sit behind a landing page whose PDF link changes (Postbank `downloads/plv.html`, ING `dokumente/…`, comdirect `formulare/…`). Such a source declares `discover: { pageUrl, linkPattern }`. The worker fetches the page through the same checks, takes the first link matching the pattern, resolves it against the page URL, and requires its host to be in `allowedHosts` too. Both the page and the PDF are recorded.
 2. **HTTPS with certificate checks** (Node default; never disabled). Plain HTTP is refused, including on redirects.
 3. **Redirects followed manually:** at most 5; every hop must be HTTPS and its host must be in `allowedHosts`. The final URL is recorded.
-4. **Honest identification and robots.txt:** `User-Agent: EurInrRateCollector/<version> (+<WORKER_CONTACT_URL>)`. Never a browser user agent. robots.txt is honoured following the standard (RFC 9309):
+4. **Honest identification and robots.txt:** `User-Agent: RemitRankBot/<version> (+<WORKER_CONTACT_URL>)` (renamed from `EurInrRateCollector` when the product was named RemitRank). Never a browser user agent. robots.txt is honoured following the standard (RFC 9309):
    - rules for `*` (or a group naming our agent) apply; the longest matching rule wins; `*` and `$` wildcards are supported;
    - any **4xx** response (404, 403, 406, …) means everything is allowed;
    - a **5xx** response or no response means nothing is allowed for now: recorded as `blocked_robots`, tried again at the next slot;
