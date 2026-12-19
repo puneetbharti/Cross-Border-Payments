@@ -1,4 +1,4 @@
-# EUR → INR Rate Comparison — Product Requirements
+# RemitRank (EUR → INR Rate Comparison) — Product Requirements
 
 **Status:** Draft v0.3
 **Date:** 2026-10-18

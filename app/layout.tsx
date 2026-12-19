@@ -15,7 +15,8 @@ const hankenGrotesk = Hanken_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Send money to India. Keep more of it.",
+  title: "RemitRank — Send money to India. Keep more of it.",
+  applicationName: "RemitRank",
   description:
     "Compare what actually arrives when you send euros to India — real, bank-published rates, not advertised ones.",
 };

@@ -165,3 +165,10 @@ test.describe("API", () => {
     expect(JSON.stringify(status)).not.toMatch(/\/(app|data|documents|home|Users|tmp)\//);
   });
 });
+
+test("carries the RemitRank brand, with no placeholders left", async ({ page }) => {
+  await expect(page).toHaveTitle(/^RemitRank/);
+  await expect(page.locator("nav")).toContainText("RemitRank");
+  await expect(page.locator("footer")).toContainText(/© \d{4} RemitRank/);
+  expect(await page.locator("body").innerText()).not.toMatch(/\[Brand name\]|\[Year\]/);
+});

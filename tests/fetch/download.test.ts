@@ -19,7 +19,7 @@ function site(routes: Record<string, (init: RequestInit) => Response>) {
 }
 
 const deps = (fetchFn: DownloadDeps["fetchFn"], extra: Partial<DownloadDeps> = {}): DownloadDeps => ({
-  userAgent: "EurInrRateCollector/0.1.0",
+  userAgent: "RemitRankBot/0.1.0",
   robots: createRobotsCache(),
   nowMs: () => 0,
   fetchFn,

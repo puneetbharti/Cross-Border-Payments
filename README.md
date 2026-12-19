@@ -1,6 +1,6 @@
-# Cross-Border-Payments
+# RemitRank
 
-A EUR → INR transfer cost comparison tool. It compares Indian banks' published forex card rates against the ECB reference rate and ranks the ways of sending money by what you'd actually receive — not by the rate they advertise.
+RemitRank is a EUR → INR transfer cost comparison tool (this repository: `Cross-Border-Payments`). It compares Indian banks' published forex card rates against the ECB reference rate and ranks the ways of sending money by what you'd actually receive — not by the rate they advertise.
 
 See `docs/prd-eur-inr-comparison.md` for the product requirements, `docs/superpowers/specs/2026-12-14-download-worker-design.md` for the current architecture, and `docs/superpowers/plans/` for how each piece was implemented (task-by-task plans with tests specified up front).
 

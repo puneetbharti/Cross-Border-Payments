@@ -23,7 +23,7 @@ const opts = (fetchFn: SecureFetchOptions["fetchFn"], extra: Partial<SecureFetch
   allowedHosts: ["pnb.bank.in"],
   maxBytes: 1024,
   timeoutMs: 1000,
-  userAgent: "EurInrRateCollector/0.1.0",
+  userAgent: "RemitRankBot/0.1.0",
   fetchFn,
   ...extra,
 });
@@ -71,7 +71,7 @@ describe("secureFetch", () => {
       opts(fn, { conditional: { etag: '"v1"', lastModified: "Fri, 11 Dec 2026 10:00:00 GMT" } })
     );
     const headers = new Headers(calls[0].init.headers);
-    expect(headers.get("user-agent")).toBe("EurInrRateCollector/0.1.0");
+    expect(headers.get("user-agent")).toBe("RemitRankBot/0.1.0");
     expect(headers.get("if-none-match")).toBe('"v1"');
     expect(headers.get("if-modified-since")).toBe("Fri, 11 Dec 2026 10:00:00 GMT");
     expect(calls[0].init.redirect).toBe("manual");
@@ -186,8 +186,8 @@ describe("secureFetch", () => {
   });
 
   it("buildUserAgent includes the contact URL only when set", () => {
-    expect(buildUserAgent("https://example.org/about")).toBe("EurInrRateCollector/0.1.0 (+https://example.org/about)");
-    expect(buildUserAgent("")).toBe("EurInrRateCollector/0.1.0");
-    expect(buildUserAgent(undefined)).toBe("EurInrRateCollector/0.1.0");
+    expect(buildUserAgent("https://example.org/about")).toBe("RemitRankBot/0.1.0 (+https://example.org/about)");
+    expect(buildUserAgent("")).toBe("RemitRankBot/0.1.0");
+    expect(buildUserAgent(undefined)).toBe("RemitRankBot/0.1.0");
   });
 });
