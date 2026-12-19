@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { DEFAULT_SENDER, computeSenderAddOn, getAllSenders } from "@/lib/sources/sampleSenders";
+import { DEFAULT_SENDER, INTERMEDIARY_FEE_ESTIMATE, computeSenderAddOn, getAllSenders } from "@/lib/sources/sampleSenders";
 import type { SampleSender } from "@/lib/sources/sampleSenders";
 import { computeCombinedRoute, sortPairingGrid } from "@/lib/domain/routeRanking";
 import RateHistoryChart from "./RateHistoryChart";
@@ -50,7 +50,10 @@ interface Route {
   receiverRate: number;
   feeFromCurrency: number;
   senderFeeFromCurrency: number;
+  intermediaryFeeFromCurrency: number;
   receiverFeeFromCurrency: number;
+  // The sender converts to INR itself; the receiving bank's rate isn't used.
+  senderConverts: boolean;
   netSendFromCurrency: number;
   effectiveRate: number;
   rateMarkupToCurrency: number;
@@ -582,11 +585,15 @@ export default function Page() {
                             />
                           </span>
                           <span style={{ display: "flex", justifyContent: "space-between", gap: 12, marginTop: 4, fontSize: 12, color: "#4A5660" }}>
-                            <span>Direct bank-to-bank</span>
+                            <span>
+                              {r.senderConverts
+                                ? `Paid out in rupees by ${sender.name}`
+                                : "Bank wire in euros, converted by the bank in India"}
+                            </span>
                           </span>
                           <span style={{ display: "block", marginTop: 2, fontSize: 12, color: "#4A5660" }}>
                             {formatPublishedAt(r.publishedAt)} · {formatFetchedAt(r.fetchedAt)}
-                            {r.feeStated ? "" : " · bank's inward fee not published, not included"}
+                            {r.feeStated || r.senderConverts ? "" : " · bank's inward fee not published, not included"}
                           </span>
                         </button>
                       );
@@ -616,9 +623,11 @@ export default function Page() {
               Indian bank rates are collected four times each India working day from each bank&apos;s own published
               rate card (PDF or web page), with the date each bank printed on it; a rate more than two working days old
               is not shown. European bank fees (Germany, Belgium, France) are each bank&apos;s published
-              fee for an online transfer in euros to India with shared charges (SHA); intermediary banks may deduct further charges in transit,
-              which no bank publishes in advance. Figures tagged
-              &quot;sample&quot; on the sending side are illustrative placeholders, not sourced from any bank or provider.
+              fee for an online transfer in euros to India with shared charges (SHA). Intermediary banks deduct further
+              charges in transit, which no bank publishes in advance; we include an estimate of{" "}
+              {eur2(INTERMEDIARY_FEE_ESTIMATE.feeFromCurrency)}, KBC&apos;s published correspondent charge for India.
+              Apps marked &quot;sample&quot; (Wise, Revolut) convert to rupees themselves, so the bank in India only
+              receives rupees; their fees and rates are illustrative, not sourced from the provider.
             </div>
           </div>
         </div>
@@ -780,7 +789,8 @@ function CostBreakdown({
 }) {
   const senderLabel = `${sender.name}${sender.tag === "sample" ? " (sample)" : ""}`;
   const receiverLabel = providerName(route.providerId);
-  const senderFxMarkup = route.netSendFromCurrency * (route.receiverRate - route.effectiveRate);
+  // Only for a EUR wire: a sending bank's markup on top of the Indian bank's rate.
+  const senderFxMarkup = route.senderConverts ? 0 : route.netSendFromCurrency * (route.receiverRate - route.effectiveRate);
   const receiverFeeInr = route.receiverFeeFromCurrency * route.receiverRate;
 
   const label: CSSProperties = { color: "#2B3944" };
@@ -820,7 +830,7 @@ function CostBreakdown({
           <td style={value}>
             −{eur2(route.senderFeeFromCurrency)}
             {route.senderFeeFromCurrency > 0 && (
-              <div style={note}>≈ {inr0(route.senderFeeFromCurrency * route.receiverRate)}</div>
+              <div style={note}>≈ {inr0(route.senderFeeFromCurrency * route.effectiveRate)}</div>
             )}
           </td>
         </tr>
@@ -834,30 +844,68 @@ function CostBreakdown({
           </tr>
         )}
 
-        <tr>
-          <td colSpan={2} style={group}>Receiving bank · {receiverLabel}</td>
-        </tr>
-        <tr>
-          <td style={label}>Inward fee</td>
-          <td style={value}>
-            {route.feeStated
-              ? route.receiverFeeFromCurrency > 0
-                ? `−${inr0(receiverFeeInr)} (${eur2(route.receiverFeeFromCurrency)})`
-                : "none"
-              : "not published, not included"}
-          </td>
-        </tr>
-        <tr>
-          <td style={label}>Converted</td>
-          <td style={value}>{eur2(route.netSendFromCurrency)}</td>
-        </tr>
-        <tr>
-          <td style={label}>
-            Exchange rate
-            <div style={note}>its TT buying rate</div>
-          </td>
-          <td style={value}>₹{route.receiverRate.toFixed(4)}</td>
-        </tr>
+        {route.senderConverts ? (
+          <>
+            <tr>
+              <td style={label}>Converted</td>
+              <td style={value}>{eur2(route.netSendFromCurrency)}</td>
+            </tr>
+            <tr>
+              <td style={label}>
+                Exchange rate
+                <div style={note}>its own rate, sample figure, not verified</div>
+              </td>
+              <td style={value}>₹{route.effectiveRate.toFixed(4)}</td>
+            </tr>
+            <tr>
+              <td colSpan={2} style={group}>Receiving bank · {receiverLabel}</td>
+            </tr>
+            <tr>
+              <td style={label}>Receives rupees</td>
+              <td style={value}>no conversion</td>
+            </tr>
+          </>
+        ) : (
+          <>
+            <tr>
+              <td colSpan={2} style={group}>Intermediary banks</td>
+            </tr>
+            <tr>
+              <td style={label}>
+                Deducted in transit
+                <div style={note}>estimate: not published in advance; KBC&apos;s correspondent charge for India</div>
+              </td>
+              <td style={value}>
+                −{eur2(route.intermediaryFeeFromCurrency)}
+                <div style={note}>≈ {inr0(route.intermediaryFeeFromCurrency * route.receiverRate)}</div>
+              </td>
+            </tr>
+            <tr>
+              <td colSpan={2} style={group}>Receiving bank · {receiverLabel}</td>
+            </tr>
+            <tr>
+              <td style={label}>Inward fee</td>
+              <td style={value}>
+                {route.feeStated
+                  ? route.receiverFeeFromCurrency > 0
+                    ? `−${inr0(receiverFeeInr)} (${eur2(route.receiverFeeFromCurrency)})`
+                    : "none"
+                  : "not published, not included"}
+              </td>
+            </tr>
+            <tr>
+              <td style={label}>Converted</td>
+              <td style={value}>{eur2(route.netSendFromCurrency)}</td>
+            </tr>
+            <tr>
+              <td style={label}>
+                Exchange rate
+                <div style={note}>its TT buying rate</div>
+              </td>
+              <td style={value}>₹{route.receiverRate.toFixed(4)}</td>
+            </tr>
+          </>
+        )}
 
         <tr style={{ borderTop: "1px solid #A8A18E" }}>
           <td style={{ ...label, fontWeight: 600, paddingTop: 8 }}>They receive</td>

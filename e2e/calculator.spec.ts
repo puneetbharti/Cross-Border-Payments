@@ -8,6 +8,10 @@ import { amountsOnScreen, getJson, inr0, NAMES, shown, waitForRoutes, type Compa
 const deutscheBankFee = (a: number) => Math.max(a * 0.0015, 10) + 1.55;
 // KBC: free up to €1,500, then 0.121 % (min €9.68, max €145.20).
 const kbcFee = (a: number) => (a <= 1500 ? 0 : Math.min(Math.max(a * 0.00121, 9.68), 145.2));
+// Estimated deduction by intermediary banks on every EUR bank wire.
+const INTERMEDIARY = 18.15;
+// Wise (sample): 0.619% fee, then it converts at the reference rate itself.
+const wiseFee = (a: number) => a * 0.00619;
 
 const amountInput = (page: import("@playwright/test").Page) => page.getByLabel("Amount to send in euros");
 
@@ -48,20 +52,40 @@ test("shows only banks: no interbank or ECB reference rate on the page", async (
   expect(text).not.toMatch(/interbank|mid-market|frankfurter|ECB/i);
 });
 
-test("default sender: each bank's amount is (amount − Deutsche Bank fee) × the bank's rate", async ({ page }) => {
+test("default sender: each bank's amount is (amount − Deutsche Bank fee − intermediaries) × the bank's rate", async ({ page }) => {
   const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
   const onScreen = await amountsOnScreen(page);
   for (const r of shown(api)) {
-    const net = 1000 - deutscheBankFee(1000) - parseFloat(r.fee_from_currency ?? "0");
+    const net = 1000 - deutscheBankFee(1000) - INTERMEDIARY - parseFloat(r.fee_from_currency ?? "0");
     expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(inr0(net * r.effective_rate!));
   }
 });
 
-test("a sender with no fee shows exactly what the API says arrives", async ({ page }) => {
+test("a sender with no fee: only the intermediary estimate comes off what the API says arrives", async ({ page }) => {
   await chooseSender(page, "kbc", /KBC/);
   const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
   const onScreen = await amountsOnScreen(page);
-  for (const r of shown(api)) expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(inr0(parseFloat(r.amount_received!)));
+  for (const r of shown(api)) {
+    const expected = parseFloat(r.amount_received!) - INTERMEDIARY * r.effective_rate!;
+    expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(inr0(expected));
+  }
+});
+
+test("Wise converts to rupees itself: the same amount arrives at every bank", async ({ page }) => {
+  await chooseSender(page, "wise", /Wise/);
+  const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
+  const onScreen = await amountsOnScreen(page);
+  const expected = inr0((1000 - wiseFee(1000)) * api.benchmark.rate);
+  for (const r of shown(api)) expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(expected);
+  await expect(page.locator("button.route").first()).toContainText("Paid out in rupees by Wise");
+  await expect(page.locator("#calc table")).toContainText("no conversion");
+  await expect(page.locator("#calc table")).not.toContainText("Intermediary banks");
+});
+
+test("a bank wire shows the intermediary banks' estimated deduction", async ({ page }) => {
+  await expect(page.locator("button.route").first()).toContainText("Bank wire in euros, converted by the bank in India");
+  await expect(page.locator("#calc table")).toContainText("Intermediary banks");
+  await expect(page.locator("#calc table")).toContainText("−€18.15");
 });
 
 test("typing an amount recalculates every route", async ({ page }) => {
@@ -72,7 +96,7 @@ test("typing an amount recalculates every route", async ({ page }) => {
   await expect(async () => {
     const onScreen = await amountsOnScreen(page);
     for (const r of shown(api)) {
-      const net = 2500 - kbcFee(2500) - parseFloat(r.fee_from_currency ?? "0");
+      const net = 2500 - kbcFee(2500) - INTERMEDIARY - parseFloat(r.fee_from_currency ?? "0");
       expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(inr0(net * r.effective_rate!));
     }
   }).toPass({ timeout: 5_000 });

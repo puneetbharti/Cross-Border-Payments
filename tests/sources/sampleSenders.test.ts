@@ -1,6 +1,7 @@
 import { EUROPEAN_BANK_SENDERS } from "../../lib/sources/europeanBanks";
 import {
   DEFAULT_SENDER,
+  INTERMEDIARY_FEE_ESTIMATE,
   SAMPLE_SENDERS,
   computeSenderAddOn,
   getAllSenders,
@@ -30,9 +31,16 @@ describe("sampleSenders", () => {
     expect(getAllSenders()).toEqual([...EUROPEAN_BANK_SENDERS, ...SAMPLE_SENDERS]);
   });
 
-  it("computeSenderAddOn returns a percentage-based fee for a percentage sample sender", () => {
-    // ported from the mockup: Wise's fee(a) = a * 0.0045
-    expect(computeSenderAddOn("wise", 1000).feeFromCurrency).toBeCloseTo(4.5, 5);
+  it("Wise: 0.619% fee, as Wise's own comparison showed for €1,000 on 19 Dec 2026", () => {
+    expect(computeSenderAddOn("wise", 1000).feeFromCurrency).toBeCloseTo(6.19, 5);
+  });
+
+  it("Wise and Revolut convert to INR themselves: no intermediary banks, no Indian bank conversion", () => {
+    for (const id of ["wise", "revolut"]) {
+      const addOn = computeSenderAddOn(id, 1000);
+      expect(addOn.convertsToInr).toBe(true);
+      expect(addOn.intermediaryFeeFromCurrency).toBe(0);
+    }
   });
 
   it("throws for an unknown sender id", () => {
@@ -59,7 +67,22 @@ describe("European banks' published fees for a EUR transfer to India", () => {
   });
 
   it("no European bank adds an FX markup: the EUR is converted by the Indian bank", () => {
-    for (const s of EUROPEAN_BANK_SENDERS) expect(computeSenderAddOn(s.id, 5000).markupBps).toBe(0);
+    for (const s of EUROPEAN_BANK_SENDERS) {
+      const addOn = computeSenderAddOn(s.id, 5000);
+      expect(addOn.markupBps).toBe(0);
+      expect(addOn.convertsToInr).toBe(false);
+    }
+  });
+
+  it("every European bank wire carries the estimated intermediary-bank deduction", () => {
+    for (const s of EUROPEAN_BANK_SENDERS) {
+      expect(computeSenderAddOn(s.id, 1000).intermediaryFeeFromCurrency).toBe(INTERMEDIARY_FEE_ESTIMATE.feeFromCurrency);
+    }
+  });
+
+  it("the intermediary estimate is KBC's published correspondent charge for India, €18.15", () => {
+    expect(INTERMEDIARY_FEE_ESTIMATE.feeFromCurrency).toBe(18.15);
+    expect(INTERMEDIARY_FEE_ESTIMATE.source.url).toMatch(/^https:\/\/multimediafiles\.kbcgroup\.eu\//);
   });
 
   it("Deutsche Bank: 1.5‰, min €10, plus €1.55 SWIFT", () => {
