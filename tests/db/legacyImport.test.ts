@@ -67,10 +67,23 @@ describe("importLegacyHistory", () => {
   });
 
   it("never writes to the old file", () => {
-    const before = fs.readFileSync(legacyFile);
-    const mtime = fs.statSync(legacyFile).mtimeMs;
-    importLegacyHistory(db, legacyFile);
-    expect(fs.readFileSync(legacyFile).equals(before)).toBe(true);
-    expect(fs.statSync(legacyFile).mtimeMs).toBe(mtime);
+    // One read-only handle for every look at the file, so each snapshot is
+    // of the same file (no check-then-read by path).
+    const fd = fs.openSync(legacyFile, "r");
+    try {
+      const snapshot = () => {
+        const { size, mtimeMs } = fs.fstatSync(fd);
+        const bytes = Buffer.alloc(size);
+        fs.readSync(fd, bytes, 0, size, 0);
+        return { bytes, mtimeMs };
+      };
+      const before = snapshot();
+      importLegacyHistory(db, legacyFile);
+      const after = snapshot();
+      expect(after.bytes.equals(before.bytes)).toBe(true);
+      expect(after.mtimeMs).toBe(before.mtimeMs);
+    } finally {
+      fs.closeSync(fd);
+    }
   });
 });

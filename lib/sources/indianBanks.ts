@@ -111,7 +111,7 @@ export const HDFC_SOURCE: RateSource = {
 export const SBI_SOURCE: RateSource = {
   bankId: "sbi",
   allowedHosts: ["sbi.bank.in"],
-  identity: /State Bank of India/i, // unconfirmed: SBI returns 404 to us
+  identity: /State Bank of India/i, // unconfirmed: sbi.bank.in answers 404 to every request from our bot, even / and robots.txt (checked 27 Dec 2026); a block, not a moved file
   url: "https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf",
   format: "pdf",
   inwardFeeInr: 59,
