@@ -122,3 +122,19 @@ export function lastSuccessfulRun(db: Db, sourceId: string): RunRow | undefined 
     .get(sourceId) as RunRecord | undefined;
   return row && toRunRow(row);
 }
+
+// Before the worker treated an unreadable robots.txt (timeout, dropped
+// connection, 5xx, 429) as a failed request, it recorded those runs as
+// "blocked_robots". Left as they are, they keep a bank marked "blocked by the
+// bank's site" and on one try a day. The worker runs this once at start-up;
+// it only touches rows whose error says robots.txt couldn't be read, so a real
+// robots.txt refusal stays a block. Returns how many runs it changed.
+export function reclassifyUnreadableRobots(db: Db): number {
+  return db
+    .prepare(
+      `UPDATE download_runs
+          SET outcome = 'http_error', http_status = NULL
+        WHERE outcome = 'blocked_robots' AND error LIKE 'robots_unreachable:%'`
+    )
+    .run().changes;
+}
