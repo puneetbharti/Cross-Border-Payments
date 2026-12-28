@@ -187,7 +187,10 @@ test.describe("API", () => {
     expect(res.headers()["cache-control"]).toContain("no-store");
     const status = await res.json();
     expect(status.heartbeat?.ageSeconds).toBeLessThan(180);
-    expect(JSON.stringify(status)).not.toMatch(/\/(app|data|documents|home|Users|tmp)\//);
+    // A server path starts the string or follows a quote, space or colon. Web
+    // addresses in a source's last error (sbi.bank.in/documents/…) don't count:
+    // there the slash follows a host name.
+    expect(JSON.stringify(status)).not.toMatch(/(?<![\w.-])\/(app|data|documents|home|Users|tmp)\//);
   });
 });
 
