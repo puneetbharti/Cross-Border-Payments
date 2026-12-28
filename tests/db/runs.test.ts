@@ -1,5 +1,13 @@
 import { openWriter, type Db } from "../../lib/db/connection";
-import { finishRun, lastSuccessfulRun, latestRunPerSource, recentRuns, runsForSlot, startRun } from "../../lib/db/runs";
+import {
+  finishRun,
+  lastSuccessfulRun,
+  latestRunPerSource,
+  reclassifyUnreadableRobots,
+  recentRuns,
+  runsForSlot,
+  startRun,
+} from "../../lib/db/runs";
 
 const SLOT = "2026-12-14T09:45";
 const T0 = "2026-12-14T04:15:00.000Z";
@@ -59,5 +67,36 @@ describe("download runs", () => {
     finishRun(db, id, { finishedAt: at(9), outcome: "manual_import" });
     expect(lastSuccessfulRun(db, "kbc")?.outcome).toBe("manual_import");
     expect(lastSuccessfulRun(db, "sbi")).toBeUndefined();
+  });
+});
+
+describe("reclassifyUnreadableRobots", () => {
+  const blockedBy = (sourceId: string, slotKey: string, error: string) => {
+    const id = startRun(db, { sourceId, slotKey, attempt: 1, startedAt: T0 });
+    finishRun(db, id, { finishedAt: T1, outcome: "blocked_robots", httpStatus: null, error });
+    return id;
+  };
+
+  it("turns runs recorded as blocked because robots.txt couldn't be read into retryable failures", () => {
+    blockedBy("pnb", "a", "robots_unreachable: robots.txt on pnb.bank.in could not be read");
+    blockedBy("bob", "a", "robots_unreachable: robots.txt on bankofbaroda.bank.in could not be read");
+    expect(reclassifyUnreadableRobots(db)).toBe(2);
+    expect(recentRuns(db, "pnb", 1)[0]).toEqual(expect.objectContaining({ outcome: "http_error", httpStatus: null }));
+    expect(recentRuns(db, "bob", 1)[0].outcome).toBe("http_error");
+  });
+
+  it("leaves a real robots.txt refusal and other blocks alone", () => {
+    blockedBy("kbc", "a", "robots_disallowed: robots.txt on x disallows this path");
+    const id = startRun(db, { sourceId: "sbi", slotKey: "a", attempt: 1, startedAt: T0 });
+    finishRun(db, id, { finishedAt: T1, outcome: "blocked", httpStatus: 404, error: "http_status (HTTP 404): sbi" });
+    expect(reclassifyUnreadableRobots(db)).toBe(0);
+    expect(recentRuns(db, "kbc", 1)[0].outcome).toBe("blocked_robots");
+    expect(recentRuns(db, "sbi", 1)[0].outcome).toBe("blocked");
+  });
+
+  it("is a no-op the second time", () => {
+    blockedBy("pnb", "a", "robots_unreachable: robots.txt on pnb.bank.in could not be read");
+    expect(reclassifyUnreadableRobots(db)).toBe(1);
+    expect(reclassifyUnreadableRobots(db)).toBe(0);
   });
 });

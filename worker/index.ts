@@ -10,6 +10,7 @@ import { pruneHtmlDocuments } from "../lib/db/documents";
 import { writeHeartbeat } from "../lib/db/heartbeat";
 import { importLegacyHistory } from "../lib/db/legacyImport";
 import { benchmarkCount } from "../lib/db/rates";
+import { reclassifyUnreadableRobots } from "../lib/db/runs";
 import { extractPdfText } from "../lib/fetch/extractText";
 import { createRobotsCache } from "../lib/fetch/robots";
 import { buildUserAgent } from "../lib/fetch/secureFetch";
@@ -58,6 +59,8 @@ async function main(argv: string[]): Promise<number> {
     sleep,
   });
   log({ event: "worker_start", version: WORKER_VERSION, dataDir: dir });
+  const reclassified = reclassifyUnreadableRobots(db);
+  if (reclassified > 0) log({ event: "runs_reclassified", rows: reclassified, from: "blocked_robots", to: "http_error" });
 
   // History first: the ECB backfill, then the old rate history, which
   // needs ECB rates to record each copied reading's markup baseline.
