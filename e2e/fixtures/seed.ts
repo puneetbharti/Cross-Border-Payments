@@ -90,7 +90,7 @@ export function seedRates(dir: string, nowMs: number = Date.now()): Seeded {
   });
   run("sbi", "verify_failed", "wrong_file_type: expected a PDF, got something else");
 
-  for (let i = 0; i < 3; i++) run("bob", "blocked_robots", "robots_unreachable: robots.txt on bankofbaroda.bank.in could not be read");
+  for (let i = 0; i < 3; i++) run("bob", "blocked_robots", "robots_disallowed: robots.txt on bankofbaroda.bank.in disallows this path");
   run("indusind", "parse_failed", "EACCES: permission denied, open '/app/data/documents/abc123.pdf.gz.tmp'");
 
   writeHeartbeat(db, nowIso, "e2e");

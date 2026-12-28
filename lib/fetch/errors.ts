@@ -41,8 +41,12 @@ export function outcomeFor(err: SourceFetchError): FetchOutcome {
     case "timeout":
       return "timeout";
     case "robots_disallowed":
-    case "robots_unreachable":
       return "blocked_robots";
+    // robots.txt didn't answer in time, the connection failed, or the server
+    // errored: we can't know the rules yet, so nothing is downloaded, but the
+    // site hasn't refused us. A failed request to retry, not a block.
+    case "robots_unreachable":
+      return "http_error";
     default:
       return "verify_failed";
   }
