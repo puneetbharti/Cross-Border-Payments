@@ -34,7 +34,7 @@ export interface SenderFeeFn {
   (amountFromCurrency: number): number;
 }
 
-export type ChargeOption = "SHA" | "OUR" | "BEN";
+export type { ChargeOption } from "../domain/routeRanking";
 export type OptionUnavailable = "not_offered" | "not_published";
 
 export interface PriceSource {

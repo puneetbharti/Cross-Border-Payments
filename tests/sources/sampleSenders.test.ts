@@ -1,8 +1,10 @@
-import { EUROPEAN_BANK_SENDERS } from "../../lib/sources/europeanBanks";
+import { EUROPEAN_BANKS, EUROPEAN_BANK_SENDERS } from "../../lib/sources/europeanBanks";
+import { computeCombinedRoute } from "../../lib/domain/routeRanking";
 import {
   DEFAULT_SENDER,
   INTERMEDIARY_FEE_ESTIMATE,
   SAMPLE_SENDERS,
+  chargeOptionAvailability,
   computeSenderAddOn,
   getAllSenders,
 } from "../../lib/sources/sampleSenders";
@@ -51,7 +53,8 @@ describe("sampleSenders", () => {
 // Fees from each bank's own Preis- und Leistungsverzeichnis: online
 // (beleglos) SHARE transfer in EUR to a non-EEA country (Drittstaat).
 describe("European banks' published fees for a EUR transfer to India", () => {
-  const fee = (id: string, amount: number) => computeSenderAddOn(id, amount).feeFromCurrency;
+  // The price list's fee for a transfer of `amount` (the SHA fee function).
+  const fee = (id: string, amount: number) => EUROPEAN_BANKS.find((b) => b.id === id)!.fee(amount);
 
   it("every European bank is tagged published, names its country and cites its price list", () => {
     expect(EUROPEAN_BANK_SENDERS.map((s) => [s.id, s.country])).toEqual([
@@ -135,5 +138,93 @@ describe("European banks' published fees for a EUR transfer to India", () => {
     expect(fee("credit-agricole-aquitaine", 1000)).toBeCloseTo(16.7, 6);
     expect(fee("credit-agricole-aquitaine", 30000)).toBeCloseTo(24, 6);
     expect(fee("credit-agricole-aquitaine", 100000)).toBeCloseTo(48.1, 6);
+  });
+});
+
+describe("computeSenderAddOn: charge options", () => {
+  const receiver = { effectiveRate: 89.1, feeFromCurrency: 7 };
+
+  it("defaults to SHA and matches today's figures", () => {
+    const addOn = computeSenderAddOn("deutsche-bank", 1000);
+    expect(addOn).toMatchObject({
+      chargeOption: "SHA",
+      feeFromCurrency: 11.55,
+      intermediaryFeeFromCurrency: 18.15,
+      senderFeeDeducted: false,
+      intermediaryPaidUpFront: false,
+      intermediaryIsEstimate: true,
+    });
+    expect(addOn.transferAmountFromCurrency).toBeCloseTo(988.45, 6);
+  });
+
+  it("OUR at KBC uses its published surcharge", () => {
+    const addOn = computeSenderAddOn("kbc", 2000, "OUR");
+    if ("unavailable" in addOn) throw new Error("KBC OUR should be available");
+    expect(addOn).toMatchObject({
+      chargeOption: "OUR",
+      feeFromCurrency: 9.68,
+      intermediaryFeeFromCurrency: 18.15,
+      intermediaryPaidUpFront: true,
+      intermediaryIsEstimate: false,
+      senderFeeDeducted: false,
+    });
+    expect(addOn.transferAmountFromCurrency).toBeCloseTo(2000 - 9.68 - 18.15, 6);
+  });
+
+  it("OUR at a bank that bills intermediaries afterwards uses the estimate", () => {
+    const addOn = computeSenderAddOn("postbank", 1000, "OUR");
+    if ("unavailable" in addOn) throw new Error("Postbank OUR should be available");
+    expect(addOn.intermediaryIsEstimate).toBe(true);
+    expect(addOn.intermediaryFeeFromCurrency).toBe(INTERMEDIARY_FEE_ESTIMATE.feeFromCurrency);
+    expect(addOn.intermediaryPaidUpFront).toBe(true);
+    expect(addOn.transferAmountFromCurrency).toBeCloseTo(1000 - 8 - 18.15, 6);
+  });
+
+  it("BEN deducts the bank's fee from the whole total", () => {
+    const addOn = computeSenderAddOn("deutsche-bank", 1000, "BEN");
+    if ("unavailable" in addOn) throw new Error("Deutsche Bank BEN should be available");
+    expect(addOn).toMatchObject({
+      chargeOption: "BEN",
+      transferAmountFromCurrency: 1000,
+      feeFromCurrency: 11.55,
+      senderFeeDeducted: true,
+      intermediaryFeeFromCurrency: 18.15,
+      intermediaryPaidUpFront: false,
+      intermediaryIsEstimate: true,
+    });
+  });
+
+  it("an option the bank doesn't price returns unavailable", () => {
+    expect(computeSenderAddOn("commerzbank", 1000, "OUR")).toEqual({ unavailable: "not_published" });
+    expect(computeSenderAddOn("commerzbank", 1000, "BEN")).toEqual({ unavailable: "not_published" });
+  });
+
+  it("chargeOptionAvailability: per bank, and null for apps", () => {
+    expect(chargeOptionAvailability("commerzbank")).toEqual({ SHA: "available", OUR: "not_published", BEN: "not_published" });
+    expect(chargeOptionAvailability("deutsche-bank")).toEqual({ SHA: "available", OUR: "available", BEN: "available" });
+    expect(chargeOptionAvailability("kbc")).toEqual({ SHA: "available", OUR: "available", BEN: "not_published" });
+    expect(chargeOptionAvailability("wise")).toBeNull();
+    expect(chargeOptionAvailability("revolut")).toBeNull();
+  });
+
+  it("Wise and Revolut ignore the option", () => {
+    for (const id of ["wise", "revolut"]) {
+      expect(computeSenderAddOn(id, 1000, "OUR")).toEqual(computeSenderAddOn(id, 1000));
+      expect(computeSenderAddOn(id, 1000).chargeOption).toBeNull();
+      expect(computeSenderAddOn(id, 1000).transferAmountFromCurrency).toBe(1000);
+    }
+  });
+
+  it("ING at €515 SHA pays €510 in total: the fee step leaves €5 unspent", () => {
+    const route = computeCombinedRoute(515, 90, receiver, computeSenderAddOn("ing", 515));
+    expect(route.transferAmountFromCurrency).toBe(500);
+    expect(route.totalPaidFromCurrency).toBeCloseTo(510, 6);
+  });
+
+  it("SHA fees are charged on the transfer, not the total", () => {
+    // Deutsche Bank at €20,000: P + 1.5‰·P + 1.55 = 20,000 → P = 19,968.50
+    const addOn = computeSenderAddOn("deutsche-bank", 20000);
+    expect(addOn.transferAmountFromCurrency).toBeCloseTo(19968.5, 2);
+    expect(addOn.feeFromCurrency).toBeCloseTo(19968.5 * 0.0015 + 1.55, 2);
   });
 });
