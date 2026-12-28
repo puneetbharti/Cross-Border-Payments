@@ -219,6 +219,22 @@ describe("computeSenderAddOn: charge options", () => {
     const route = computeCombinedRoute(515, 90, receiver, computeSenderAddOn("ing", 515));
     expect(route.transferAmountFromCurrency).toBe(500);
     expect(route.totalPaidFromCurrency).toBeCloseTo(510, 6);
+    expect(route.unspentFromCurrency).toBeCloseTo(5, 6);
+  });
+
+  it("rounding to the cent is not a fee step: nothing counts as unspent", () => {
+    for (const [id, total, option] of [
+      ["deutsche-bank", 6755, "SHA"],
+      ["deutsche-bank", 6982, "SHA"],
+      ["comdirect", 5464, "OUR"],
+      ["kbc", 9768, "SHA"],
+    ] as const) {
+      const addOn = computeSenderAddOn(id, total, option);
+      if ("unavailable" in addOn) throw new Error(`${id} ${option}`);
+      const route = computeCombinedRoute(total, 90, receiver, addOn);
+      expect(route.totalPaidFromCurrency).toBeGreaterThan(total - 0.015);
+      expect(route.unspentFromCurrency).toBe(0);
+    }
   });
 
   it("SHA fees are charged on the transfer, not the total", () => {

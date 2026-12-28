@@ -46,6 +46,9 @@ export interface CombinedRoute {
   // What leaves the sender's account: the transfer plus charges paid on top.
   // A fee step can leave it below the total typed in.
   totalPaidFromCurrency: number;
+  // Part of the total that stays in the account because a fee steps up above
+  // the transfer amount; 0 when only cent rounding separates them.
+  unspentFromCurrency: number;
   intermediaryPaidUpFront: boolean;
   intermediaryIsEstimate: boolean;
   // The charges use up the whole amount: nothing arrives.
@@ -95,6 +98,8 @@ export function computeCombinedRoute(
     chargeOption: senderAddOn.chargeOption,
     transferAmountFromCurrency: transfer,
     totalPaidFromCurrency: totalPaid,
+    // The solver leaves at most a cent over unless a fee really steps up.
+    unspentFromCurrency: amountFromCurrency - totalPaid > 0.015 ? amountFromCurrency - totalPaid : 0,
     intermediaryPaidUpFront: senderAddOn.intermediaryPaidUpFront,
     intermediaryIsEstimate: senderAddOn.intermediaryIsEstimate,
     tooSmall,

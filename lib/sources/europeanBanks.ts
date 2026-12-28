@@ -236,8 +236,9 @@ export const EUROPEAN_BANKS: EuropeanBank[] = [
     source: { url: "https://www.boursobank.com/content/brochure_tarifaire/boursorama_bt.pdf", asOf: "2026-11-18" },
     fee: () => 20,
     // "Option OUR gratuit. Le montant envoyé par le donneur d'ordre sera reçu
-    // sans frais supplémentaire à la charge du bénéficiaire." BEN isn't
-    // mentioned.
+    // sans frais supplémentaire à la charge du bénéficiaire. Option appliquée
+    // à l'ensemble des virements émis." An option the customer turns on (then
+    // for all their transfers), so SHA stays the default. BEN isn't mentioned.
     our: {
       fee: () => 20,
       surcharge: { kind: "published", fee: () => 0 },

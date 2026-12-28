@@ -63,6 +63,7 @@ interface Route {
   chargeOption: ChargeOption | null;
   transferAmountFromCurrency: number;
   totalPaidFromCurrency: number;
+  unspentFromCurrency: number;
   intermediaryPaidUpFront: boolean;
   intermediaryIsEstimate: boolean;
   // The charges use up the whole amount: nothing arrives.
@@ -295,6 +296,9 @@ export default function Page() {
         })
       : null;
   const fallbackReason = availability && option !== chargeOption ? availability[chargeOption] : null;
+  // The grid prices every bank row with the option the table above uses: the
+  // effective one, or SHA while an app (which has no charge option) is picked.
+  const gridOption: ChargeOption = availability ? option : "SHA";
   const onlySender3 = senders.slice(0, 3);
   const moreSenders = senders.slice(3);
 
@@ -458,7 +462,7 @@ export default function Page() {
                   <span>
                     {fallbackReason === "not_offered"
                       ? `${sender.name} doesn't offer ${chargeOption} to India, so this shows SHA.`
-                      : `${sender.name} doesn't publish an ${chargeOption} price, so this shows SHA.`}
+                      : `${sender.name} doesn't publish ${chargeOption === "OUR" ? "an" : "a"} ${chargeOption} price, so this shows SHA.`}
                   </span>
                 )}
               </div>
@@ -736,7 +740,7 @@ export default function Page() {
       <section id="compare" style={{ padding: "96px 0 40px" }}>
         <div style={{ maxWidth: 1160, margin: "0 auto", padding: "0 32px", boxSizing: "border-box" }}>
           <h2 style={{ margin: 0, fontFamily: "var(--font-serif)", fontWeight: 500, fontSize: "clamp(28px,3.6vw,40px)", lineHeight: 1.1, letterSpacing: "-0.015em" }}>
-            Every pairing at {eur0(amount)}
+            Every pairing at {eur0(amount)}, {gridOption} charges for bank wires
           </h2>
           <p style={{ margin: "10px 0 28px", color: "#C9C4B6" }}>Tap any cell to load it above.</p>
           {data && (
@@ -747,7 +751,7 @@ export default function Page() {
               results={data.results}
               selectedSender={senderId}
               selectedReceiver={effectiveReceiverId}
-              chargeOption={chargeOption}
+              chargeOption={gridOption}
               onPick={(sId, rId) => {
                 setSenderId(sId);
                 setReceiverId(rId);
@@ -891,14 +895,14 @@ function CostBreakdown({
 }) {
   const option = route.chargeOption;
   const chargesOnTop = route.totalPaidFromCurrency - route.transferAmountFromCurrency;
-  const unspent = amount - route.totalPaidFromCurrency;
+  const unspent = route.unspentFromCurrency;
   const optionNote =
     option === "OUR" ? "you pay all charges (OUR)" : option === "BEN" ? "recipient pays all charges (BEN)" : "shared charges (SHA)";
   const intermediaryNote =
     option === "OUR"
       ? route.intermediaryIsEstimate
         ? "estimate: billed to you afterwards; KBC's correspondent charge for India"
-        : `published by ${sender.name}: correspondent charges for India`
+        : `published by ${sender.name}: its charge for the other banks' fees`
       : "estimate: not published in advance; KBC's correspondent charge for India";
   const senderLabel = `${sender.name}${sender.tag === "sample" ? " (sample)" : ""}`;
   const receiverLabel = providerName(route.providerId);
@@ -919,7 +923,7 @@ function CostBreakdown({
           <td style={label}>You send</td>
           <td style={value}>{eur2(amount)}</td>
         </tr>
-        {unspent > 0.005 && (
+        {unspent > 0 && (
           <tr>
             <td style={label}>
               You pay in total

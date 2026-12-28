@@ -231,7 +231,8 @@ test("OUR re-ranks with the charges paid up front", async ({ page }) => {
   const breakdown = page.getByRole("table", { name: "Cost breakdown" });
   await expect(breakdown).toContainText("charges paid by you");
   await expect(breakdown).toContainText("Paid up front");
-  await expect(breakdown).toContainText("published by Deutsche Bank");
+  await expect(breakdown).toContainText("published by Deutsche Bank: its charge for the other banks' fees");
+  await expect(breakdown).not.toContainText("correspondent charges for India");
 });
 
 test("BEN at a bank: the breakdown shows the fee deducted from the transfer", async ({ page }) => {
@@ -266,6 +267,7 @@ test("an unpriced option is disabled, falls back to SHA, and comes back", async 
 
 test("the grid follows the charge option; unpriced bank rows say so", async ({ page }) => {
   await charges(page).selectOption("OUR");
+  await expect(page.getByRole("heading", { name: /Every pairing/ })).toContainText("OUR");
   const cells = page.locator("button.cell", { hasText: "not published" });
   await expect(cells.first()).toBeVisible();
   await expect(page.locator('button.cell[aria-label^="Commerzbank to"]').first()).toHaveAttribute("aria-label", /not published/);
@@ -297,4 +299,25 @@ test("OUR and BEN keep the reference-rate words off the page", async ({ page }) 
     const text = await page.locator("body").innerText();
     expect(text).not.toMatch(/interbank|mid-market|frankfurter|ECB/i);
   }
+});
+
+test("after a fallback to SHA, the grid matches the table", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await pickChip(page, "Commerzbank");
+  await expect(page.getByRole("heading", { name: /Every pairing/ })).toContainText("SHA");
+  await expect(page.locator("button.cell", { hasText: "not published" })).toHaveCount(0);
+  await expect(page.locator('button.cell[aria-label^="Commerzbank to"]').first()).toHaveAttribute("aria-label", /₹/);
+});
+
+test("with Wise selected, the grid prices the banks with SHA", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await chooseSender(page, "wise", /Wise/);
+  await expect(page.getByRole("heading", { name: /Every pairing/ })).toContainText("SHA");
+  await expect(page.locator("button.cell", { hasText: "not published" })).toHaveCount(0);
+});
+
+test("the fallback line uses the right article: a BEN price", async ({ page }) => {
+  await charges(page).selectOption("BEN");
+  await chooseSender(page, "kbc", /KBC/);
+  await expect(page.getByText("KBC doesn't publish a BEN price, so this shows SHA.")).toBeVisible();
 });
