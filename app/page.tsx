@@ -2,8 +2,14 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { DEFAULT_SENDER, INTERMEDIARY_FEE_ESTIMATE, computeSenderAddOn, getAllSenders } from "@/lib/sources/sampleSenders";
-import type { SampleSender } from "@/lib/sources/sampleSenders";
+import {
+  DEFAULT_SENDER,
+  INTERMEDIARY_FEE_ESTIMATE,
+  chargeOptionAvailability,
+  computeSenderAddOn,
+  getAllSenders,
+} from "@/lib/sources/sampleSenders";
+import type { ChargeOption, OptionUnavailable, SampleSender } from "@/lib/sources/sampleSenders";
 import { computeCombinedRoute, sortPairingGrid } from "@/lib/domain/routeRanking";
 import RateHistoryChart from "./RateHistoryChart";
 
@@ -54,6 +60,13 @@ interface Route {
   receiverFeeFromCurrency: number;
   // The sender converts to INR itself; the receiving bank's rate isn't used.
   senderConverts: boolean;
+  chargeOption: ChargeOption | null;
+  transferAmountFromCurrency: number;
+  totalPaidFromCurrency: number;
+  intermediaryPaidUpFront: boolean;
+  intermediaryIsEstimate: boolean;
+  // The charges use up the whole amount: nothing arrives.
+  tooSmall: boolean;
   netSendFromCurrency: number;
   effectiveRate: number;
   rateMarkupToCurrency: number;
@@ -69,6 +82,32 @@ interface ExcludedRoute {
 type RouteOrExcluded = Route | ExcludedRoute;
 
 const AMOUNT_CHIPS = [1000, 2500, 5000, 10000, 25000];
+
+const CHARGE_OPTIONS: { value: ChargeOption; label: string }[] = [
+  { value: "SHA", label: "SHA: shared" },
+  { value: "OUR", label: "OUR: you pay all charges" },
+  { value: "BEN", label: "BEN: recipient pays all charges" },
+];
+
+// For one route: what arrives under each charge option, or why it can't be shown.
+type OptionOutcome = { option: ChargeOption; amountReceived: number } | { option: ChargeOption; missing: OptionUnavailable | "too_small" };
+
+// The option a route is worked out with: the visitor's choice if the sender
+// prices it, otherwise SHA. Derived, so switching back restores the choice.
+function effectiveChargeOption(senderId: string, chosen: ChargeOption): ChargeOption {
+  const availability = chargeOptionAvailability(senderId);
+  return availability && availability[chosen] !== "available" ? "SHA" : chosen;
+}
+
+// The sender side for an option the sender prices (see effectiveChargeOption).
+function senderAddOnFor(senderId: string, amount: number, option: ChargeOption) {
+  const addOn = computeSenderAddOn(senderId, amount, option);
+  return "unavailable" in addOn ? computeSenderAddOn(senderId, amount) : addOn;
+}
+
+// Sorts routes best first; routes whose charges use up the amount go last.
+const byReceived = (a: { amountReceived: number; tooSmall: boolean }, b: { amountReceived: number; tooSmall: boolean }) =>
+  a.tooSmall === b.tooSmall ? b.amountReceived - a.amountReceived : a.tooSmall ? 1 : -1;
 
 const eur0 = (n: number) => "€" + Math.round(n).toLocaleString("en-US");
 const eur2 = (n: number) => "€" + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -158,6 +197,7 @@ export default function Page() {
   const [amountText, setAmountText] = useState("1,000");
   const [active, setActive] = useState<"amount" | "from" | "to">("amount");
   const [senderId, setSenderId] = useState(DEFAULT_SENDER.id);
+  const [chargeOption, setChargeOption] = useState<ChargeOption>("SHA");
   const [receiverId, setReceiverId] = useState<string | null>(null);
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -194,9 +234,12 @@ export default function Page() {
 
   const senders = useMemo(() => getAllSenders(), []);
 
+  const availability = chargeOptionAvailability(senderId);
+  const option = effectiveChargeOption(senderId, chargeOption);
+
   const routes: RouteOrExcluded[] = useMemo(() => {
     if (!data) return [];
-    const senderAddOn = computeSenderAddOn(senderId, amount);
+    const senderAddOn = senderAddOnFor(senderId, amount, option);
     return data.results.map((r): RouteOrExcluded => {
       if (r.excluded_reason !== null || r.effective_rate === null) {
         return { providerId: r.provider_id, excluded: true, reason: r.excluded_reason ?? "unavailable" };
@@ -219,23 +262,39 @@ export default function Page() {
         ...combined,
       };
     });
-  }, [data, senderId, amount]);
+  }, [data, senderId, amount, option]);
 
-  const validRoutes = useMemo(
-    () => routes.filter((r): r is Route => !r.excluded).sort((a, b) => b.amountReceived - a.amountReceived),
-    [routes]
-  );
+  const validRoutes = useMemo(() => routes.filter((r): r is Route => !r.excluded).sort(byReceived), [routes]);
 
   const excludedRoutes = useMemo(() => routes.filter((r): r is ExcludedRoute => r.excluded), [routes]);
 
   const effectiveReceiverId = receiverId ?? validRoutes[0]?.providerId ?? null;
   const pick = validRoutes.find((r) => r.providerId === effectiveReceiverId) ?? null;
   const bestRoute = validRoutes[0] ?? null;
-  const worstRoute = validRoutes[validRoutes.length - 1] ?? null;
+  const arriving = validRoutes.filter((r) => !r.tooSmall);
+  const worstRoute = arriving[arriving.length - 1] ?? bestRoute;
   const span = bestRoute && worstRoute ? bestRoute.amountReceived - worstRoute.amountReceived : 0;
 
 
   const sender = senders.find((s) => s.id === senderId) ?? DEFAULT_SENDER;
+
+  // The selected route under each charge option (bank wires only).
+  const comparison: OptionOutcome[] | null =
+    availability && data && pick
+      ? CHARGE_OPTIONS.map(({ value }) => {
+          const addOn = computeSenderAddOn(senderId, amount, value);
+          if ("unavailable" in addOn) return { option: value, missing: addOn.unavailable };
+          const r = data.results.find((x) => x.provider_id === pick.providerId)!;
+          const combined = computeCombinedRoute(
+            amount,
+            data.benchmark.rate,
+            { effectiveRate: r.effective_rate as number, feeFromCurrency: parseFloat(r.fee_from_currency ?? "0") },
+            addOn
+          );
+          return combined.tooSmall ? { option: value, missing: "too_small" } : { option: value, amountReceived: combined.amountReceived };
+        })
+      : null;
+  const fallbackReason = availability && option !== chargeOption ? availability[chargeOption] : null;
   const onlySender3 = senders.slice(0, 3);
   const moreSenders = senders.slice(3);
 
@@ -371,6 +430,39 @@ export default function Page() {
                 <ChevronDown />
               </button>
             </div>
+
+            {/* charge option for bank wires */}
+            {availability && (
+              <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 12px", fontSize: 14, color: "#2B3944" }}>
+                <label htmlFor="charge-option" style={{ fontWeight: 600 }}>
+                  Charges
+                </label>
+                <select
+                  id="charge-option"
+                  value={option}
+                  onChange={(e) => setChargeOption(e.target.value as ChargeOption)}
+                  style={{ ...chipStyle(false), fontFamily: "inherit" }}
+                >
+                  {CHARGE_OPTIONS.map(({ value, label }) => {
+                    const state = availability[value];
+                    return (
+                      <option key={value} value={value} disabled={state !== "available"}>
+                        {label}
+                        {state === "not_offered" ? ` (not offered by ${sender.name})` : ""}
+                        {state === "not_published" ? ` (price not published by ${sender.name})` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                {fallbackReason && (
+                  <span>
+                    {fallbackReason === "not_offered"
+                      ? `${sender.name} doesn't offer ${chargeOption} to India, so this shows SHA.`
+                      : `${sender.name} doesn't publish an ${chargeOption} price, so this shows SHA.`}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* options for the open choice */}
             <div style={{ marginTop: 12, background: "#E2DCCB", borderRadius: 10, padding: "16px 18px" }}>
@@ -518,14 +610,14 @@ export default function Page() {
                         ? "Best route for this amount."
                         : `The best route gives ${inr0(bestRoute.amountReceived - pick.amountReceived)} more.`}
                     </div>
-                    <CostBreakdown amount={amount} sender={sender} route={pick} />
+                    <CostBreakdown amount={amount} sender={sender} route={pick} comparison={comparison} />
                   </div>
                 </div>
 
                 <div style={{ flex: "1.5 1 440px", minWidth: 0 }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     {validRoutes.map((r, rank) => {
-                      const t = span === 0 ? 1 : (r.amountReceived - (worstRoute?.amountReceived ?? 0)) / (span || 1);
+                      const t = r.tooSmall ? 0 : span === 0 ? 1 : (r.amountReceived - (worstRoute?.amountReceived ?? 0)) / (span || 1);
                       const col = heat(t);
                       const w = (28 + 72 * t).toFixed(1);
                       const sel = r.providerId === effectiveReceiverId;
@@ -571,7 +663,9 @@ export default function Page() {
                                 </span>
                               )}
                             </span>
-                            <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{inr0(r.amountReceived)}</span>
+                            <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                              {r.tooSmall ? "too small to cover the charges" : inr0(r.amountReceived)}
+                            </span>
                           </span>
                           <span style={{ display: "block", marginTop: 7, height: 7, background: "#CFC8B5", borderRadius: 4 }}>
                             <span
@@ -623,11 +717,16 @@ export default function Page() {
               Indian bank rates are collected four times each India working day from each bank&apos;s own published
               rate card (PDF or web page), with the date each bank printed on it; a rate more than two working days old
               is not shown. European bank fees (Germany, Belgium, France) are each bank&apos;s published
-              fee for an online transfer in euros to India with shared charges (SHA). Intermediary banks deduct further
-              charges in transit, which no bank publishes in advance; we include an estimate of{" "}
+              fee for an online transfer in euros to India, for the charge option you pick (shared charges, SHA, by
+              default). Intermediary banks deduct further charges in transit, which no bank publishes in advance; we
+              include an estimate of{" "}
               {eur2(INTERMEDIARY_FEE_ESTIMATE.feeFromCurrency)}, KBC&apos;s published correspondent charge for India.
               Apps marked &quot;sample&quot; (Wise, Revolut) convert to rupees themselves, so the bank in India only
               receives rupees; their fees and rates are illustrative, not sourced from the provider.
+              <br />
+              SHA: you pay your bank&apos;s fee and the rest comes out on the way. OUR: you pay every charge up front,
+              so the money arrives in full apart from any Indian bank fee. BEN: you pay nothing on top; every charge
+              comes out of the money on the way.
             </div>
           </div>
         </div>
@@ -648,6 +747,7 @@ export default function Page() {
               results={data.results}
               selectedSender={senderId}
               selectedReceiver={effectiveReceiverId}
+              chargeOption={chargeOption}
               onPick={(sId, rId) => {
                 setSenderId(sId);
                 setReceiverId(rId);
@@ -782,11 +882,24 @@ function CostBreakdown({
   amount,
   sender,
   route,
+  comparison,
 }: {
   amount: number;
   sender: Sender;
   route: Route;
+  comparison: OptionOutcome[] | null;
 }) {
+  const option = route.chargeOption;
+  const chargesOnTop = route.totalPaidFromCurrency - route.transferAmountFromCurrency;
+  const unspent = amount - route.totalPaidFromCurrency;
+  const optionNote =
+    option === "OUR" ? "you pay all charges (OUR)" : option === "BEN" ? "recipient pays all charges (BEN)" : "shared charges (SHA)";
+  const intermediaryNote =
+    option === "OUR"
+      ? route.intermediaryIsEstimate
+        ? "estimate: billed to you afterwards; KBC's correspondent charge for India"
+        : `published by ${sender.name}: correspondent charges for India`
+      : "estimate: not published in advance; KBC's correspondent charge for India";
   const senderLabel = `${sender.name}${sender.tag === "sample" ? " (sample)" : ""}`;
   const receiverLabel = providerName(route.providerId);
   // Only for a EUR wire: a sending bank's markup on top of the Indian bank's rate.
@@ -806,13 +919,22 @@ function CostBreakdown({
           <td style={label}>You send</td>
           <td style={value}>{eur2(amount)}</td>
         </tr>
+        {unspent > 0.005 && (
+          <tr>
+            <td style={label}>
+              You pay in total
+              <div style={note}>the fee steps up above this, so {eur2(unspent)} stays in your account</div>
+            </td>
+            <td style={value}>{eur2(route.totalPaidFromCurrency)}</td>
+          </tr>
+        )}
 
         <tr>
           <td colSpan={2} style={group}>Sending bank · {senderLabel}</td>
         </tr>
         <tr>
           <td style={label}>
-            Transfer fee
+            {option === "BEN" ? "Deducted from the transfer" : "Transfer fee"}
             <div style={note}>
               {sender.tag === "published" && sender.source ? (
                 <>
@@ -820,12 +942,17 @@ function CostBreakdown({
                   <a href={sender.source.url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
                     price list
                   </a>
-                  , shared charges (SHA)
+                  , {optionNote}
                 </>
               ) : (
                 "sample figure, not verified"
               )}
             </div>
+            {option === "OUR" && (
+              <div style={note}>
+                transfer amount {eur2(route.transferAmountFromCurrency)} + {eur2(chargesOnTop)} charges paid by you
+              </div>
+            )}
           </td>
           <td style={value}>
             −{eur2(route.senderFeeFromCurrency)}
@@ -872,8 +999,8 @@ function CostBreakdown({
             </tr>
             <tr>
               <td style={label}>
-                Deducted in transit
-                <div style={note}>estimate: not published in advance; KBC&apos;s correspondent charge for India</div>
+                {route.intermediaryPaidUpFront ? "Paid up front" : "Deducted in transit"}
+                <div style={note}>{intermediaryNote}</div>
               </td>
               <td style={value}>
                 −{eur2(route.intermediaryFeeFromCurrency)}
@@ -884,7 +1011,10 @@ function CostBreakdown({
               <td colSpan={2} style={group}>Receiving bank · {receiverLabel}</td>
             </tr>
             <tr>
-              <td style={label}>Inward fee</td>
+              <td style={label}>
+                Inward fee
+                {option === "OUR" && <div style={note}>many Indian banks take this even when you pay all charges</div>}
+              </td>
               <td style={value}>
                 {route.feeStated
                   ? route.receiverFeeFromCurrency > 0
@@ -909,8 +1039,33 @@ function CostBreakdown({
 
         <tr style={{ borderTop: "1px solid #A8A18E" }}>
           <td style={{ ...label, fontWeight: 600, paddingTop: 8 }}>They receive</td>
-          <td style={{ ...value, fontWeight: 700, paddingTop: 8, color: "#1B6F5A" }}>{inr0(route.amountReceived)}</td>
+          <td style={{ ...value, fontWeight: 700, paddingTop: 8, color: "#1B6F5A" }}>
+            {route.tooSmall ? "too small to cover the charges" : inr0(route.amountReceived)}
+          </td>
         </tr>
+        {comparison && (
+          <tr>
+            <td colSpan={2} data-testid="charge-comparison" style={{ ...note, paddingTop: 10 }}>
+              Compare charge options for this route:{" "}
+              {comparison.map((c, i) => {
+                const text =
+                  "amountReceived" in c
+                    ? `${c.option} ${inr0(c.amountReceived)}`
+                    : c.missing === "too_small"
+                      ? `${c.option} too small`
+                      : c.missing === "not_offered"
+                        ? `${c.option} not offered by this bank`
+                        : `${c.option} price not published`;
+                return (
+                  <Fragment key={c.option}>
+                    {i > 0 && " · "}
+                    {c.option === option ? <strong>{text}</strong> : text}
+                  </Fragment>
+                );
+              })}
+            </td>
+          </tr>
+        )}
       </tbody>
     </table>
   );
@@ -938,6 +1093,7 @@ function PairingGrid({
   results,
   selectedSender,
   selectedReceiver,
+  chargeOption,
   onPick,
 }: {
   amount: number;
@@ -946,25 +1102,38 @@ function PairingGrid({
   results: CompareResult[];
   selectedSender: string;
   selectedReceiver: string | null;
+  // Applies to every bank row; Wise and Revolut ignore it.
+  chargeOption: ChargeOption;
   onPick: (senderId: string, receiverId: string) => void;
 }) {
   const available = results.filter((r) => r.excluded_reason === null && r.effective_rate !== null);
 
-  const values: { senderId: string; receiverId: string; amountReceived: number }[] = [];
+  // amountReceived is null when the bank doesn't price the option, or the
+  // charges use up the amount; `missing` says which.
+  const values: { senderId: string; receiverId: string; amountReceived: number | null; missing: string | null }[] = [];
   senders.forEach((s) => {
+    const addOn = computeSenderAddOn(s.id, amount, chargeOption);
     available.forEach((r) => {
-      const addOn = computeSenderAddOn(s.id, amount);
+      if ("unavailable" in addOn) {
+        const missing = addOn.unavailable === "not_offered" ? "not offered" : "not published";
+        values.push({ senderId: s.id, receiverId: r.provider_id, amountReceived: null, missing });
+        return;
+      }
       const combined = computeCombinedRoute(
         amount,
         benchmarkRate,
         { effectiveRate: r.effective_rate as number, feeFromCurrency: parseFloat(r.fee_from_currency ?? "0") },
         addOn
       );
-      values.push({ senderId: s.id, receiverId: r.provider_id, amountReceived: combined.amountReceived });
+      values.push(
+        combined.tooSmall
+          ? { senderId: s.id, receiverId: r.provider_id, amountReceived: null, missing: "too small" }
+          : { senderId: s.id, receiverId: r.provider_id, amountReceived: combined.amountReceived, missing: null }
+      );
     });
   });
   const amountFor = (senderId: string, receiverId: string) =>
-    values.find((v) => v.senderId === senderId && v.receiverId === receiverId)?.amountReceived ?? -Infinity;
+    values.find((v) => v.senderId === senderId && v.receiverId === receiverId)?.amountReceived ?? null;
   const order = sortPairingGrid(
     senders.map((s) => s.id),
     available.map((r) => r.provider_id),
@@ -973,8 +1142,9 @@ function PairingGrid({
   const rows = order.senders.map((id) => senders.find((s) => s.id === id)!);
   const receivers = order.receivers.map((id) => available.find((r) => r.provider_id === id)!);
 
-  const lo = Math.min(...values.map((v) => v.amountReceived));
-  const hi = Math.max(...values.map((v) => v.amountReceived));
+  const figures = values.flatMap((v) => (v.amountReceived === null ? [] : [v.amountReceived]));
+  const lo = Math.min(...figures);
+  const hi = Math.max(...figures);
 
   return (
     <div style={{ overflowX: "auto" }}>
@@ -1021,15 +1191,16 @@ function PairingGrid({
             </div>
             {receivers.map((r) => {
               const v = values.find((x) => x.senderId === s.id && x.receiverId === r.provider_id);
-              const amountReceived = v?.amountReceived ?? 0;
-              const t = hi === lo ? 1 : (amountReceived - lo) / (hi - lo);
-              const col = heat(t);
+              const amountReceived = v?.amountReceived ?? null;
+              const shownText = amountReceived === null ? (v?.missing ?? "not published") : inr0(amountReceived);
+              const t = amountReceived === null ? 0 : hi === lo ? 1 : (amountReceived - lo) / (hi - lo);
+              const col = amountReceived === null ? [74, 86, 96] : heat(t);
               const sel = s.id === selectedSender && r.provider_id === selectedReceiver;
               return (
                 <button
                   key={`${s.id}-${r.provider_id}`}
                   className="cell"
-                  aria-label={`${s.name} to ${providerName(r.provider_id)}: ${inr0(amountReceived)}`}
+                  aria-label={`${s.name} to ${providerName(r.provider_id)}: ${shownText}`}
                   style={{
                     minHeight: 56,
                     borderRadius: 8,
@@ -1043,7 +1214,7 @@ function PairingGrid({
                   }}
                   onClick={() => onPick(s.id, r.provider_id)}
                 >
-                  {inr0(amountReceived)}
+                  {shownText}
                 </button>
               );
             })}
