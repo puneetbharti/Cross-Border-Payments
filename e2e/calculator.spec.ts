@@ -3,6 +3,7 @@
 
 import { expect, test } from "@playwright/test";
 import { amountsOnScreen, getJson, inr0, NAMES, shown, waitForRoutes, type CompareResponse } from "./helpers";
+import { solveTransferAmount } from "../lib/domain/transferAmount";
 
 // Deutsche Bank (the default sender): 1.5 ‰, min €10, plus €1.55.
 const deutscheBankFee = (a: number) => Math.max(a * 0.0015, 10) + 1.55;
@@ -195,4 +196,128 @@ test("carries the RemitRank brand, with no placeholders left", async ({ page }) 
   await expect(page.locator("nav")).toContainText("RemitRank");
   await expect(page.locator("footer")).toContainText(/© \d{4} RemitRank/);
   expect(await page.locator("body").innerText()).not.toMatch(/\[Brand name\]|\[Year\]/);
+});
+
+// ---- Charge options (SHA / OUR / BEN) ----
+// Deutsche Bank publishes OUR (its SHA fee + a fixed €25 for other banks) and
+// BEN (the SHA fee, deducted). Commerzbank publishes neither for India.
+const charges = (page: import("@playwright/test").Page) => page.getByLabel("Charges");
+
+async function pickChip(page: import("@playwright/test").Page, name: string) {
+  await page.getByRole("button", { name: /Sending from/ }).click();
+  await page.getByRole("button", { name, exact: true }).click();
+  await expect(page.getByRole("button", { name: /Sending from/ })).toContainText(name);
+}
+
+test("the charge option defaults to SHA and the page shows today's figures", async ({ page }) => {
+  await expect(charges(page)).toHaveValue("SHA");
+  const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
+  const onScreen = await amountsOnScreen(page);
+  for (const r of shown(api)) {
+    const net = 1000 - deutscheBankFee(1000) - INTERMEDIARY - parseFloat(r.fee_from_currency ?? "0");
+    expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(inr0(net * r.effective_rate!));
+  }
+});
+
+test("OUR re-ranks with the charges paid up front", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
+  const transfer = solveTransferAmount(1000, (p) => deutscheBankFee(p) + 25);
+  const onScreen = await amountsOnScreen(page);
+  for (const r of shown(api)) {
+    const net = transfer - parseFloat(r.fee_from_currency ?? "0");
+    expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(inr0(net * r.effective_rate!));
+  }
+  const breakdown = page.getByRole("table", { name: "Cost breakdown" });
+  await expect(breakdown).toContainText("charges paid by you");
+  await expect(breakdown).toContainText("Paid up front");
+  await expect(breakdown).toContainText("published by Deutsche Bank: its charge for the other banks' fees");
+  await expect(breakdown).not.toContainText("correspondent charges for India");
+});
+
+test("BEN at a bank: the breakdown shows the fee deducted from the transfer", async ({ page }) => {
+  await charges(page).selectOption("BEN");
+  await expect(page.getByRole("table", { name: "Cost breakdown" })).toContainText("Deducted from the transfer");
+  await expect(page.getByRole("table", { name: "Cost breakdown" })).toContainText("Deducted in transit");
+});
+
+test("the comparison line lists all three options for the selected route", async ({ page }) => {
+  const line = page.getByTestId("charge-comparison");
+  await expect(line).toContainText("Compare charge options for this route:");
+  await expect(line).toContainText(/SHA ₹[\d,]+/);
+  await expect(line).toContainText(/OUR ₹[\d,]+/);
+  await expect(line).toContainText(/BEN ₹[\d,]+/);
+  await expect(line.locator("strong")).toContainText("SHA");
+  await charges(page).selectOption("OUR");
+  await expect(line.locator("strong")).toContainText("OUR");
+});
+
+test("an unpriced option is disabled, falls back to SHA, and comes back", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await pickChip(page, "Commerzbank");
+  await expect(page.getByText("Commerzbank doesn't publish an OUR price, so this shows SHA.")).toBeVisible();
+  await expect(charges(page).locator('option[value="OUR"]')).toBeDisabled();
+  await expect(charges(page).locator('option[value="OUR"]')).toContainText("price not published by Commerzbank");
+  await expect(page.getByTestId("charge-comparison")).toContainText("OUR price not published");
+
+  await pickChip(page, "Deutsche Bank");
+  await expect(charges(page)).toHaveValue("OUR");
+  await expect(page.getByText(/so this shows SHA/)).toHaveCount(0);
+});
+
+test("the grid follows the charge option; unpriced bank rows say so", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await expect(page.getByRole("heading", { name: /Every pairing/ })).toContainText("OUR");
+  const cells = page.locator("button.cell", { hasText: "not published" });
+  await expect(cells.first()).toBeVisible();
+  await expect(page.locator('button.cell[aria-label^="Commerzbank to"]').first()).toHaveAttribute("aria-label", /not published/);
+});
+
+test("Wise and Revolut hide the dropdown and keep their figures", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await chooseSender(page, "wise", /Wise/);
+  await expect(charges(page)).toHaveCount(0);
+  const api = await getJson<CompareResponse>(page, "/api/compare?amount=1000");
+  const expected = inr0((1000 - wiseFee(1000)) * api.benchmark.rate);
+  const onScreen = await amountsOnScreen(page);
+  for (const r of shown(api)) expect(onScreen[r.provider_id], NAMES[r.provider_id]).toBe(expected);
+  for (const r of shown(api)) {
+    await expect(page.locator(`button.cell[aria-label="Wise to ${NAMES[r.provider_id]}: ${expected}"]`)).toHaveCount(1);
+  }
+});
+
+test('an amount below the charges shows "too small", never negative rupees', async ({ page }) => {
+  await typeAmount(page, "5", "5");
+  await expect(page.getByText("too small to cover the charges").first()).toBeVisible();
+  const text = await page.locator("body").innerText();
+  expect(text).not.toMatch(/-₹|₹-/);
+});
+
+test("OUR and BEN keep the reference-rate words off the page", async ({ page }) => {
+  for (const option of ["OUR", "BEN"]) {
+    await charges(page).selectOption(option);
+    const text = await page.locator("body").innerText();
+    expect(text).not.toMatch(/interbank|mid-market|frankfurter|ECB/i);
+  }
+});
+
+test("after a fallback to SHA, the grid matches the table", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await pickChip(page, "Commerzbank");
+  await expect(page.getByRole("heading", { name: /Every pairing/ })).toContainText("SHA");
+  await expect(page.locator("button.cell", { hasText: "not published" })).toHaveCount(0);
+  await expect(page.locator('button.cell[aria-label^="Commerzbank to"]').first()).toHaveAttribute("aria-label", /₹/);
+});
+
+test("with Wise selected, the grid prices the banks with SHA", async ({ page }) => {
+  await charges(page).selectOption("OUR");
+  await chooseSender(page, "wise", /Wise/);
+  await expect(page.getByRole("heading", { name: /Every pairing/ })).toContainText("SHA");
+  await expect(page.locator("button.cell", { hasText: "not published" })).toHaveCount(0);
+});
+
+test("the fallback line uses the right article: a BEN price", async ({ page }) => {
+  await charges(page).selectOption("BEN");
+  await chooseSender(page, "kbc", /KBC/);
+  await expect(page.getByText("KBC doesn't publish a BEN price, so this shows SHA.")).toBeVisible();
 });

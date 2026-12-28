@@ -1,17 +1,27 @@
-import { computeCombinedRoute, sortPairingGrid } from "../../lib/domain/routeRanking";
+import { computeCombinedRoute, sortPairingGrid, type SenderAddOnInput } from "../../lib/domain/routeRanking";
+
+// A SHA wire: the sender's fee is paid on top of the transfer, the
+// intermediary estimate is deducted on the way.
+const sha = (total: number, fee: number, intermediary: number, markupBps = 0): SenderAddOnInput => ({
+  feeFromCurrency: fee,
+  markupBps,
+  convertsToInr: false,
+  intermediaryFeeFromCurrency: intermediary,
+  chargeOption: "SHA",
+  transferAmountFromCurrency: total - fee,
+  senderFeeDeducted: false,
+  intermediaryPaidUpFront: false,
+  intermediaryIsEstimate: true,
+});
 
 describe("computeCombinedRoute", () => {
   const benchmarkRate = 90;
   // Mirrors tests/costEngine.test.ts's baseQuote at amount=1000: fee=7,
   // fx_spread_bps=100 (1%), so effective_rate = 90 * 0.99 = 89.1.
   const receiver = { effectiveRate: 89.1, feeFromCurrency: 7 };
-  // A bank wire in EUR: the Indian bank converts; no intermediary deduction.
-  const wire = (feeFromCurrency: number, markupBps = 0) => ({
-    feeFromCurrency,
-    markupBps,
-    convertsToInr: false,
-    intermediaryFeeFromCurrency: 0,
-  });
+  // A SHA bank wire in EUR of a €1,000 total: the fee is paid on top, the
+  // Indian bank converts; no intermediary deduction.
+  const wire = (feeFromCurrency: number, markupBps = 0) => sha(1000, feeFromCurrency, 0, markupBps);
 
   it("adds nothing on top of the receiver's own numbers when the sender add-on is zero", () => {
     const result = computeCombinedRoute(1000, benchmarkRate, receiver, wire(0));
@@ -55,12 +65,7 @@ describe("computeCombinedRoute: intermediary banks", () => {
   const receiver = { effectiveRate: 89.1, feeFromCurrency: 7 };
 
   it("takes the intermediary banks' deduction off before the receiving bank converts", () => {
-    const result = computeCombinedRoute(1000, benchmarkRate, receiver, {
-      feeFromCurrency: 11.55,
-      markupBps: 0,
-      convertsToInr: false,
-      intermediaryFeeFromCurrency: 18.15,
-    });
+    const result = computeCombinedRoute(1000, benchmarkRate, receiver, sha(1000, 11.55, 18.15));
     expect(result.senderConverts).toBe(false);
     expect(result.intermediaryFeeFromCurrency).toBeCloseTo(18.15, 6);
     expect(result.feeFromCurrency).toBeCloseTo(11.55 + 18.15 + 7, 6);
@@ -79,6 +84,11 @@ describe("computeCombinedRoute: a sender that converts to INR itself", () => {
     markupBps,
     convertsToInr: true,
     intermediaryFeeFromCurrency: 0,
+    chargeOption: null,
+    transferAmountFromCurrency: 1000,
+    senderFeeDeducted: true,
+    intermediaryPaidUpFront: false,
+    intermediaryIsEstimate: false,
   });
 
   it("uses the sender's rate, not the receiving bank's, and no receiving-bank fee", () => {
@@ -122,5 +132,78 @@ describe("sortPairingGrid", () => {
 
   it("orders receivers by what arrives from the best sender, best first", () => {
     expect(sortPairingGrid(["a", "b", "c"], ["y", "x"], get).receivers).toEqual(["x", "y"]);
+  });
+});
+
+describe("computeCombinedRoute: charge options", () => {
+  const benchmarkRate = 90;
+  const receiver = { effectiveRate: 89.1, feeFromCurrency: 7 };
+
+  it("OUR: nothing deducted on the way but the receiver's fee", () => {
+    const result = computeCombinedRoute(1000, benchmarkRate, receiver, {
+      ...sha(1000, 20, 18.15),
+      chargeOption: "OUR",
+      transferAmountFromCurrency: 961.85,
+      intermediaryPaidUpFront: true,
+      intermediaryIsEstimate: false,
+    });
+    expect(result.chargeOption).toBe("OUR");
+    expect(result.netSendFromCurrency).toBeCloseTo(954.85, 6);
+    expect(result.amountReceived).toBeCloseTo(954.85 * 89.1, 6);
+    expect(result.totalPaidFromCurrency).toBeCloseTo(1000, 6);
+    expect(result.intermediaryPaidUpFront).toBe(true);
+    expect(result.intermediaryIsEstimate).toBe(false);
+    expect(result.tooSmall).toBe(false);
+  });
+
+  it("BEN: the sender's fee comes off the transfer", () => {
+    const result = computeCombinedRoute(1000, benchmarkRate, receiver, {
+      ...sha(1000, 11.55, 18.15),
+      chargeOption: "BEN",
+      transferAmountFromCurrency: 1000,
+      senderFeeDeducted: true,
+    });
+    expect(result.netSendFromCurrency).toBeCloseTo(963.3, 6);
+    expect(result.totalPaidFromCurrency).toBeCloseTo(1000, 6);
+    expect(result.transferAmountFromCurrency).toBe(1000);
+  });
+
+  it("SHA: the total paid is the transfer plus the fee on top", () => {
+    const result = computeCombinedRoute(1000, benchmarkRate, receiver, sha(1000, 11.55, 18.15));
+    expect(result.transferAmountFromCurrency).toBeCloseTo(988.45, 6);
+    expect(result.totalPaidFromCurrency).toBeCloseTo(1000, 6);
+  });
+
+  it("tooSmall: an OUR transfer of nothing never shows negative rupees", () => {
+    const result = computeCombinedRoute(5, benchmarkRate, receiver, {
+      ...sha(5, 10, 18.15),
+      chargeOption: "OUR",
+      transferAmountFromCurrency: 0,
+      intermediaryPaidUpFront: true,
+    });
+    expect(result.tooSmall).toBe(true);
+    expect(result.amountReceived).toBe(0);
+    expect(result.netSendFromCurrency).toBe(0);
+    expect(result.rateMarkupToCurrency).toBe(0);
+  });
+
+  it("tooSmall: SHA at €5 with a €10 fee", () => {
+    const result = computeCombinedRoute(5, benchmarkRate, receiver, { ...sha(5, 10, 18.15), transferAmountFromCurrency: 0 });
+    expect(result.tooSmall).toBe(true);
+    expect(result.amountReceived).toBe(0);
+  });
+});
+
+describe("sortPairingGrid: senders with no figures", () => {
+  it("puts senders with no figures last", () => {
+    const amounts: Record<string, number | null> = { "a:x": 100, "b:x": null, "c:x": 90 };
+    const get = (s: string, r: string) => amounts[`${s}:${r}`];
+    expect(sortPairingGrid(["a", "b", "c"], ["x"], get).senders).toEqual(["a", "c", "b"]);
+  });
+
+  it("orders receivers ignoring cells with no figure", () => {
+    const amounts: Record<string, number | null> = { "a:x": 100, "a:y": null, "a:z": 120 };
+    const get = (s: string, r: string) => amounts[`${s}:${r}`];
+    expect(sortPairingGrid(["a"], ["y", "x", "z"], get).receivers).toEqual(["z", "x", "y"]);
   });
 });
