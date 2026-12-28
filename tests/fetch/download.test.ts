@@ -1,6 +1,6 @@
 import { downloadSource } from "../../lib/fetch/download";
 import type { DownloadDeps, DownloadSpec } from "../../lib/fetch/download";
-import { SourceFetchError, isRetryable } from "../../lib/fetch/errors";
+import { SourceFetchError, isRetryable, outcomeFor } from "../../lib/fetch/errors";
 import { createRobotsCache } from "../../lib/fetch/robots";
 import { sha256Hex } from "../../lib/fetch/verify";
 
@@ -73,6 +73,29 @@ describe("downloadSource", () => {
     const err = await kindOf(downloadSource(spec, deps(fetchFn)));
     expect(err.kind).toBe("robots_unreachable");
     expect(isRetryable(err)).toBe(true);
+  });
+
+  it("an unreachable robots.txt is a failed request to retry, not a block", async () => {
+    const { fetchFn } = site({ "https://pnb.bank.in/robots.txt": () => new Response("busy", { status: 503 }) });
+    const err = await kindOf(downloadSource(spec, deps(fetchFn)));
+    expect(outcomeFor(err)).toBe("http_error");
+    expect(err.httpStatus).toBeUndefined();
+  });
+
+  it("a robots.txt that disallows the path is still a block", async () => {
+    const { fetchFn } = site({ "https://pnb.bank.in/robots.txt": () => new Response("User-agent: *\nDisallow: /") });
+    expect(outcomeFor(await kindOf(downloadSource(spec, deps(fetchFn))))).toBe("blocked_robots");
+  });
+
+  it("gives robots.txt the source's own time limit", async () => {
+    const hang = async (url: string, init: RequestInit = {}) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const started = Date.now();
+    const err = await kindOf(downloadSource({ ...spec, fetchTimeoutMs: 20 }, deps(hang)));
+    expect(err.kind).toBe("robots_unreachable");
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it("passes conditional headers through and returns notModified on 304", async () => {

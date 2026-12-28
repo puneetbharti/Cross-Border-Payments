@@ -74,6 +74,17 @@ describe("checkRobots", () => {
     expect(await checkRobots(url, { ...deps, fetchFn: broken.fetchFn })).toBe("unreachable");
   });
 
+  it("waits as long as it's told for a slow robots.txt (the source's own time limit)", async () => {
+    const hang = async (_url: string, init: RequestInit = {}) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const deps = { ...base, cache: createRobotsCache(), nowMs: () => 0, fetchFn: hang, timeoutMs: 20 };
+    const started = Date.now();
+    expect(await checkRobots(url, deps)).toBe("unreachable");
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it("429 on robots.txt is a rate limit: unreachable, not cached", async () => {
     const limited = counting(() => new Response("slow down", { status: 429 }));
     const deps = { ...base, cache: createRobotsCache(), nowMs: () => 0, fetchFn: limited.fetchFn };

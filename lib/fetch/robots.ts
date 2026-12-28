@@ -104,6 +104,8 @@ export async function checkRobots(
     cache: RobotsCache;
     nowMs: () => number;
     fetchFn?: FetchFn;
+    // How long to wait for robots.txt; slow sites set their own (fetchTimeoutMs).
+    timeoutMs?: number;
   }
 ): Promise<RobotsVerdict> {
   const target = new URL(url);
@@ -115,7 +117,7 @@ export async function checkRobots(
       const res = await secureFetch(`https://${host}/robots.txt`, {
         allowedHosts: deps.allowedHosts,
         maxBytes: ROBOTS_MAX_BYTES,
-        timeoutMs: ROBOTS_TIMEOUT_MS,
+        timeoutMs: deps.timeoutMs ?? ROBOTS_TIMEOUT_MS,
         userAgent: deps.userAgent,
         fetchFn: deps.fetchFn,
       });

@@ -45,6 +45,7 @@ export async function downloadSource(spec: DownloadSpec, deps: DownloadDeps): Pr
     cache: deps.robots,
     nowMs: deps.nowMs,
     fetchFn: deps.fetchFn,
+    timeoutMs: spec.fetchTimeoutMs,
   });
   if (verdict === "disallowed") throw new SourceFetchError("robots_disallowed", `robots.txt on ${host} disallows this path`);
   if (verdict === "unreachable") throw new SourceFetchError("robots_unreachable", `robots.txt on ${host} could not be read`);
